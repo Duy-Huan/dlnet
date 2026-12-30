@@ -35,6 +35,17 @@ REPLAY_FILES = (
 )
 
 
+def _shown_path(path) -> str:
+    """The data path as reports show it: `~/...` for a file under the home folder, so that a report in a
+    public repository does not name the user (the shell reads it all the same)."""
+    from pathlib import Path
+
+    try:
+        return f"~/{Path(path).relative_to(Path.home()).as_posix()}"
+    except ValueError:  # somewhere else, or relative to the current folder
+        return str(path)
+
+
 def replay_of(args) -> dict:
     """The settings of this run as plain JSON (`leaderboard.json` -> `replay`): what `dlnet pack`
     needs to run the same design again. Files are named by their file name only (no folders of
@@ -416,6 +427,9 @@ def _start(run: _Run) -> None:
     )
     export.check_out_dir(args.out)  # fail before spending the budget, not after
     run.cache = None if args.no_cache else search.RunCache(Path(args.out) / export.CACHE_NAME)
+    from . import importers
+
+    importers.resolve_args(args, log_fn=log)
     run.plugin = (
         plugins.route(args.data) if args.plugin == "auto" else plugins.get_plugin(args.plugin)
     )
@@ -426,6 +440,7 @@ def _load_and_profile(run: _Run) -> None:
     """Load the data, profile it and build the CV folds."""
     args, plugin = run.args, run.plugin
     run.data = prepare_data(plugin, args)
+    run.data.setdefault("data_path", _shown_path(args.data))
     data = run.data
     log(
         f"[load] task={data['task']} features={data['in_dim']} classes={data['out_dim']} seed={args.seed}"

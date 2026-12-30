@@ -18118,3 +18118,87 @@ def test_bug_335_the_extra_splits_of_hsi_share_the_test_pixels(tmp_path):
     for f in folds:
         assert not tests[0] & {*f["split"]["train"].tolist(), *f["split"]["val"].tolist()}
     assert len({tuple(f["split"]["val"].tolist()) for f in folds}) > 1
+
+
+def test_bug_332_csv_with_text_or_forecasting_plugin_never_suggests_pickle(tmp_path, capsys):
+    """Was: passing a CSV with `--plugin text` or `--plugin forecasting` ran `np.load` on the CSV
+    and failed with numpy's 'This file contains pickled (object) data. If you trust the file you
+    can load it unsafely ...', which is wrong and dangerous advice for a CSV."""
+    from dlnet import array_data, cli, plugins
+
+    text_csv = tmp_path / "reviews.csv"
+    rows = ["text,label"] + [
+        f'"{"great excellent wonderful " if i % 2 == 0 else "terrible awful broken "}item {i}",'
+        f"{'pos' if i % 2 == 0 else 'neg'}"
+        for i in range(40)
+    ]
+    text_csv.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    # Direct array_data / plugin calls on a CSV must never emit numpy's pickle advice
+    with pytest.raises(SystemExit) as e1:
+        array_data.load(str(text_csv))
+    assert "pickle" not in str(e1.value).lower() and "unsafely" not in str(e1.value).lower()
+    with pytest.raises(SystemExit) as e2:
+        array_data.load_x(str(text_csv))
+    assert "pickle" not in str(e2.value).lower() and "unsafely" not in str(e2.value).lower()
+
+    # `dlnet design --data reviews.csv --plugin text` auto-imports and succeeds cleanly
+    out_t = tmp_path / "out_text"
+    rc = cli.main([
+        "design", "--data", str(text_csv), "--plugin", "text",
+        "--budget", "20ep", "--per-family", "1", "--zoo", "1", "--evolve", "0",
+        "--out", str(out_t),
+    ])  # fmt: skip
+    err_t = capsys.readouterr().err
+    assert rc == 0 and "pickle" not in err_t.lower() and (out_t / "leaderboard.json").exists()
+
+    # Same for forecasting CSV with `--plugin forecasting`
+    fc_csv = tmp_path / "sales.csv"
+    fc_rows = ["date,sales"] + [
+        f"2025-{(i // 28) % 12 + 1:02d}-{i % 28 + 1:02d},{10.0 + (i % 7) * 0.5:.2f}"
+        for i in range(200)
+    ]
+    fc_csv.write_text("\n".join(fc_rows) + "\n", encoding="utf-8")
+    out_f = tmp_path / "out_fc"
+    rc_f = cli.main([
+        "design", "--data", str(fc_csv), "--plugin", "forecasting",
+        "--lookback", "8", "--horizon", "2",
+        "--budget", "20ep", "--per-family", "1", "--zoo", "1", "--evolve", "0",
+        "--out", str(out_f),
+    ])  # fmt: skip
+    err_f = capsys.readouterr().err
+    assert rc_f == 0 and "pickle" not in err_f.lower() and (out_f / "leaderboard.json").exists()
+    assert plugins.get_plugin("text").detect(str(text_csv)) == 0.0
+
+
+def test_bug_334_csv_with_date_column_warns_and_supports_time_split(tmp_path):
+    """Was: a CSV with `date, store, sales` and `--target sales` ran as a tabular dataset with a
+    silent random split of rows in time order, leaking future rows into training."""
+    from dlnet import cli, plugins
+
+    csv = tmp_path / "sales.csv"
+    lines = ["date,store,sales"]
+    for i in range(100):
+        # Strictly increasing sales with time and daily dates
+        month = (i // 28) + 1
+        day = (i % 28) + 1
+        lines.append(f"2025-{month:02d}-{day:02d},S{i % 3},{100.0 + i * 2.0:.1f}")
+    csv.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    # 1. Without --time: never splits silently; warns about date column, forecasting, and --time
+    args_rand = cli.build_parser().parse_args(
+        ["design", "--data", str(csv), "--target", "sales", "--plugin", "tabular"]
+    )
+    d_rand = plugins.get_plugin("tabular").prepare(args_rand)
+    joined = "\n".join(d_rand.get("warnings") or [])
+    assert "date" in joined and "forecasting" in joined and "--time date" in joined
+
+    # 2. With --time date: splits strictly in time order (oldest train, middle val, newest test)
+    args_time = cli.build_parser().parse_args(
+        ["design", "--data", str(csv), "--target", "sales", "--plugin", "tabular", "--time", "date"]
+    )
+    d_time = plugins.get_plugin("tabular").prepare(args_time)
+    assert float(d_time["y_raw"]["tr"].max()) < float(d_time["y_raw"]["va"].min())
+    assert float(d_time["y_raw"]["va"].max()) < float(d_time["y_raw"]["te"].min())
+    assert d_time["preprocess"]["time_column"] == "date"
+    assert any("time order" in w for w in d_time.get("warnings") or [])

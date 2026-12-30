@@ -399,10 +399,10 @@ def target_note(d: dict) -> str | None:
     return None
 
 
-def prepare(X, y, task: str, seed: int = 0) -> dict:
-    """Split 60/20/20, standardise with train statistics, return tensors."""
+def prepare(X, y, task: str, seed: int = 0, split=None) -> dict:
+    """Split 60/20/20 (or use an explicit `split=(tr, va, te)`), standardise with train statistics, return tensors."""
     y, classes = encode_target(y, task)
-    tr, va, te = stratified_split(y, task, seed)
+    tr, va, te = stratified_split(y, task, seed) if split is None else split
     if min(len(tr), len(va), len(te)) == 0:
         raise ValueError(
             f"too few samples ({len(y)}) for a 60/20/20 split: "

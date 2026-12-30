@@ -55,6 +55,30 @@ DLNet recognizes the data type by itself, prints each step (`[plugin]`, `[profil
 
 ## 3. Preparing data
 
+### I have ... -> run ...
+
+Point `dlnet import PATH` (or `dlnet design --data PATH`, `plan`, `start`, `benchmark`) directly at the files or folders you already have. `dlnet import --check PATH` shows what DLNet understood before writing anything; when writing, it saves a `.npz` or `.csv` plus `FILE.origin.json` (source paths, SHA-256 digests, choices made, versions). When `design` imports a source, it caches the result inside the workspace and reuses it whenever the source has not changed.
+
+| I have ... | Run ... | Optional package |
+|---|---|---|
+| Folder of images per class (`photos/cat/*.png`, `photos/dog/*.png`) or pre-split (`train/cat/`, `val/cat/`, `test/cat/`) | `dlnet design --data photos/ --budget 5m` (pre-split with a `test/` folder: `dlnet import split/ --only train,val`) | none for 8-bit PNG; `Pillow` for JPEG/WebP/16-bit (applies EXIF orientation) |
+| Paired image + mask folders (`images/` + `masks/` or `img/` + `label/`, matching stem or `_mask`/`_label`/`_gt`/`_seg`) | `dlnet design --data seg/ --budget 5m` | none for 8-bit PNG; `Pillow` for other image formats |
+| Folder of images without labels (autoencoder) | `dlnet design --data frames/ --budget 5m` | none for 8-bit PNG; `Pillow` for other image formats |
+| Folder of images + CSV of file name and label/number | `dlnet design --data dataset/ --target label --budget 5m` | none for 8-bit PNG; `Pillow` for other image formats |
+| Folder of WAV files per class (8/16/24/32-bit PCM) | `dlnet design --data wavs/ --budget 5m` (`--sample-rate` for mixed rates) | none (stdlib `wave`) |
+| Excel workbook (`.xlsx`) | `dlnet design --data table.xlsx --target y --budget 5m` | `openpyxl` |
+| Parquet table (`.parquet`) | `dlnet design --data table.parquet --target y --budget 5m` | `pyarrow` |
+| CSV with free text and labels (`text, label`) | `dlnet design --data reviews.csv --plugin text --budget 5m` (`--plugin auto` reads it as text and prints how to keep `--plugin tabular`) | none |
+| CSV with a date column (`date, store, sales`, ISO or `DD/MM/YYYY`) | `dlnet design --data sales.csv --target sales --time date` (`--date-format dmy\|mdy` if ambiguous) or `dlnet import sales.csv --as forecasting --time date --series store --target sales` | none |
+| ENVI hyperspectral cube (`.dat`/`.raw`/`.img` + `.hdr`) | `dlnet design --data scene.dat --budget 10m` | none (pure NumPy, memory-mapped) |
+| GeoTIFF / multi-page TIFF (`.tif`, `.tiff`) | `dlnet design --data scene.tif --budget 10m` (`--band-axis 0\|1\|2` if needed) | `tifffile` |
+| HDF5 / HE5 / MATLAB 7.3 (`.h5`, `.he5`, `.mat`, incl. PRISMA HCO) | `dlnet import data.he5 --key <dataset>` (omit `--key` to list arrays; `--band-axis 0\|1\|2`; saves `wavelengths` in nm) | `h5py` |
+| NIfTI 3D volumes (`.nii`/`.nii.gz` class folders or folder + CSV) | `dlnet design --data scans/ --budget 10m` | `nibabel` |
+
+Install all optional import readers at once with `pip install "dlnet[import]"`. Images or volumes of different sizes are aligned using an explicit rule (`--resize-mode resize|crop`, `--size HxW` or `DxHxW`, default median size after EXIF orientation), never silently; files or folders that would exceed half of available RAM (`--max-ram-mb`) are refused with an estimate before loading; symlinks pointing outside the source folder are ignored with a note. When `design` imports a source, it prints `data for train.py: <path>` in the log, `leaderboard.md` and `report.md` so you know what file to pass to `train.py`, `predict.py`, `trials` or `sweep`.
+
+### Native plugin formats
+
 | Problem | File | Contents |
 |---|---|---|
 | Tabular | `.csv`, `.tsv` | one target column (`--target`); separated by `,`, `;` or a tab (found from the header), with decimal commas (`1,5`) when the separator is not a comma, in UTF-8 or the UTF-16 of a spreadsheet; text columns are encoded automatically; an empty cell or `inf` / `-inf` counts as a missing value (imputed from the training rows, with a warning for `inf`), and so does a cell that is not a number in a column of numbers; a row whose target is not a number is left out when the target is a quantity |

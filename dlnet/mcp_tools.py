@@ -213,6 +213,9 @@ class Service(FileTools, LabTools, ExploreTools, SkillTools, ExampleTools, ExpTo
         from . import plugins
 
         ns = self._namespace(a)
+        from . import importers
+
+        importers.resolve_args(ns, workspace=self.ws.root, allow_slow=False)
         try:
             p = plugins.get_plugin(a["plugin"]) if a.get("plugin") else plugins.route(ns.data)
         except (KeyError, ValueError, SystemExit) as e:

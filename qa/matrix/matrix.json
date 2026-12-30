@@ -3194,6 +3194,7 @@
     "cli:design:--cube-key",
     "cli:design:--cv-splits",
     "cli:design:--data",
+    "cli:design:--date-format",
     "cli:design:--degrade",
     "cli:design:--device",
     "cli:design:--diffusion-steps",
@@ -3246,6 +3247,7 @@
     "cli:design:--seed-order",
     "cli:design:--seed-proxies",
     "cli:design:--seeds",
+    "cli:design:--series",
     "cli:design:--small-classes",
     "cli:design:--split",
     "cli:design:--split-file",
@@ -3258,6 +3260,7 @@
     "cli:design:--task",
     "cli:design:--test-region",
     "cli:design:--threads",
+    "cli:design:--time",
     "cli:design:--tolerance",
     "cli:design:--topk",
     "cli:design:--tournament",
@@ -3273,7 +3276,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_design DONE ok=95 bad=0"
+    "stdout contains: CLI_design DONE ok=98 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -3291,7 +3294,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 405,
+   "timeout": 414,
    "title": "`dlnet design`: help, every subcommand and option is accepted"
   },
   {
@@ -3666,6 +3669,57 @@
    "axes": {},
    "cleanup": "",
    "covers": [
+    "cli:import",
+    "cli:import:--as",
+    "cli:import:--band-axis",
+    "cli:import:--check",
+    "cli:import:--date-format",
+    "cli:import:--document-col",
+    "cli:import:--duration",
+    "cli:import:--gt",
+    "cli:import:--gt-key",
+    "cli:import:--json",
+    "cli:import:--key",
+    "cli:import:--max-ram-mb",
+    "cli:import:--only",
+    "cli:import:--out",
+    "cli:import:--resize-mode",
+    "cli:import:--sample-rate",
+    "cli:import:--series",
+    "cli:import:--sheet",
+    "cli:import:--size",
+    "cli:import:--target",
+    "cli:import:--text-col",
+    "cli:import:--time",
+    "cli:import:path"
+   ],
+   "expect": [
+    "exit 0",
+    "stdout contains: CLI_import DONE ok=23 bad=0"
+   ],
+   "group": "CLI",
+   "human_steps": "",
+   "id": "CLI-import",
+   "image": "",
+   "isolated": false,
+   "needs": [],
+   "pending": "",
+   "reason": "",
+   "serial": false,
+   "steps": "dlnet run-script \"$SUPPORT/cli_probe.py\" import",
+   "support": [
+    "cli_probe.py",
+    "inventory.json",
+    "lib.py"
+   ],
+   "tier": "automated",
+   "timeout": 240,
+   "title": "`dlnet import`: help, every subcommand and option is accepted"
+  },
+  {
+   "axes": {},
+   "cleanup": "",
+   "covers": [
     "cli:info",
     "cli:info:--json"
    ],
@@ -3994,6 +4048,7 @@
     "cli:plan:--cube-key",
     "cli:plan:--cv-splits",
     "cli:plan:--data",
+    "cli:plan:--date-format",
     "cli:plan:--degrade",
     "cli:plan:--device",
     "cli:plan:--diffusion-steps",
@@ -4047,6 +4102,7 @@
     "cli:plan:--seed-order",
     "cli:plan:--seed-proxies",
     "cli:plan:--seeds",
+    "cli:plan:--series",
     "cli:plan:--small-classes",
     "cli:plan:--split",
     "cli:plan:--split-file",
@@ -4059,6 +4115,7 @@
     "cli:plan:--task",
     "cli:plan:--test-region",
     "cli:plan:--threads",
+    "cli:plan:--time",
     "cli:plan:--tolerance",
     "cli:plan:--topk",
     "cli:plan:--tournament",
@@ -4074,7 +4131,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_plan DONE ok=96 bad=0"
+    "stdout contains: CLI_plan DONE ok=99 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -4092,7 +4149,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 408,
+   "timeout": 417,
    "title": "`dlnet plan`: help, every subcommand and option is accepted"
   },
   {
@@ -26706,6 +26763,7 @@
     "ui:form:git",
     "ui:form:github",
     "ui:form:ide",
+    "ui:form:import",
     "ui:form:info",
     "ui:form:latex",
     "ui:form:mlflow",
