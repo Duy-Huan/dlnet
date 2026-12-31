@@ -167,7 +167,7 @@ def test_completion_scripts_list_commands_and_flags(capsys, shell):
 def test_bad_inputs_fail_early_with_exit_2(tmp_path, tabular_csv, capsys):
     e = _err("design", "--data", str(tmp_path / "nope.csv"), "--target", "y")
     assert e.code == 2 and "file not found" in str(e) and "Supported" in str(e)
-    odd = tmp_path / "x.parquet"
+    odd = tmp_path / "x.unknown"
     odd.write_text("x")
     e = _err("design", "--data", str(odd))
     assert "unsupported file type" in str(e) and "tabular | " in str(e)

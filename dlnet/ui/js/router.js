@@ -2,10 +2,11 @@
  * unknown hash gets a real "not found" page, and every change of page moves focus to <main> and
  * announces the page title. */
 
-import { ctaLink, head, subnav } from "./components.js";
+import { closeDialogs, ctaLink, head, subnav } from "./components.js";
 import { S, VERSION, clearTimers, h, put, t } from "./core.js";
 import { viewEditor } from "./pages/editor.js";
 import { viewExamples } from "./pages/examples.js";
+import { viewBenchmark, viewBenchmarks } from "./pages/benchmarks.js";
 import { viewCommands } from "./pages/commands.js";
 import { viewConnect } from "./pages/connect.js";
 import { viewFiles } from "./pages/files.js";
@@ -14,6 +15,7 @@ import { viewExperiments } from "./pages/project_exp.js";
 import { viewProjectGit } from "./pages/project_git.js";
 import { viewProjectNew } from "./pages/project_new.js";
 import { viewGithub, viewHealth, viewWorktrees } from "./pages/project_more.js";
+import { viewPaper } from "./pages/paper.js";
 import { viewProjects } from "./pages/projects.js";
 import { viewJobs } from "./pages/jobs.js";
 import { viewLab } from "./pages/lab.js";
@@ -49,6 +51,9 @@ export const ROUTES = {
   "results": { view: viewRuns, nav: "results", title: () => t("nav.results") },
   "results/run": { view: viewRun, nav: "results", title: () => t("nav.run"), rest: true, need: true, sub: "results" },
   "results/models": { view: viewModels, nav: "results", title: () => t("nav.models") },
+  "results/benchmarks": { view: viewBenchmarks, nav: "results", title: () => t("nav.benchmarks") },
+  "results/benchmark": { view: viewBenchmark, nav: "results", title: () => t("nav.benchmark"), rest: true, need: true, sub: "results/benchmarks" },
+  "results/paper": { view: viewPaper, nav: "results", title: () => t("paper.title"), rest: true },
   "results/model": { view: viewModel, nav: "results", title: () => t("nav.model"), rest: true, need: true, sub: "results/models" },
   "settings": { view: viewSettings, nav: "settings", title: () => t("nav.settings"), narrow: true },
   "settings/ai": { view: viewConnect, nav: "settings", title: () => t("nav.ai") },
@@ -65,7 +70,9 @@ const SECTION_TABS = {
     { key: "projects/health", href: "#/projects/health", label: t("projects.tab_health") }, { key: "projects/files", href: "#/projects/files", label: t("nav.files") }],
   toolbox: () => [{ key: "toolbox", href: "#/toolbox", label: t("nav.functions") }, { key: "toolbox/trials", href: "#/toolbox/trials", label: t("nav.trials") },
     { key: "toolbox/jobs", href: "#/toolbox/jobs", label: t("nav.jobs") }, { key: "toolbox/commands", href: "#/toolbox/commands", label: t("nav.commands") }],
-  results: () => [{ key: "results", href: "#/results", label: t("nav.runs") }, { key: "results/models", href: "#/results/models", label: t("nav.models") }],
+  results: () => [{ key: "results", href: "#/results", label: t("nav.runs") }, { key: "results/models", href: "#/results/models", label: t("nav.models") },
+    { key: "results/benchmarks", href: "#/results/benchmarks", label: t("nav.benchmarks") },
+    { key: "results/paper", href: "#/results/paper", label: t("paper.nav") }],
   settings: () => [{ key: "settings", href: "#/settings", label: t("nav.general") }, { key: "settings/ai", href: "#/settings/ai", label: t("nav.ai") },
     { key: "settings/system", href: "#/settings/system", label: t("nav.system") }, { key: "settings/workspace", href: "#/settings/workspace", label: t("ws.title") }],
 };
@@ -140,6 +147,7 @@ export async function route() {
   const changed = lastHash !== null && raw !== lastHash;
   const initial = lastHash === null;
   lastHash = raw;
+  if (changed) closeDialogs();  // a dialog belongs to the page it was opened on
   for (const a of document.querySelectorAll("[data-nav]")) {
     const on = def && a.dataset.nav === def.nav;
     a.classList.toggle("on", !!on);

@@ -544,11 +544,15 @@ class ImageReconstructionPlugin(ArrayPlugin):
                 "name": "mean_image" if k == 0 else f"pca_{k}_components",
                 "seconds": 0.0,
                 "code": k,
+                "samples": {},
             }
             for sp in ("va", "te"):
                 X = data["Xnp"][sp]
                 rec = mu + (X - mu) @ V.T @ V if k else np.tile(mu, (len(X), 1))
                 res[sp] = core.compute_metrics(X, rec, "reconstruction", "neg_mse")
+                res["samples"][sp] = core.samples_from(
+                    data, sp, rec.reshape(data["y_raw"][sp].shape)
+                )
             res["seconds"] = round(time.time() - t0, 2)
             out.append(res)
         out.sort(key=lambda r: -r["va"]["score"])
@@ -632,11 +636,12 @@ class ImageSegmentationPlugin(ArrayPlugin):
         ):
             t0 = time.time()
             m.fit(Ftr, ltr)
-            res = {"name": name, "seconds": round(time.time() - t0, 1)}
+            res = {"name": name, "seconds": round(time.time() - t0, 1), "samples": {}}
             for sp in ("va", "te"):
                 y = data["y_raw"][sp]
                 pred = m.predict(feats[sp].reshape(-1, feats[sp].shape[-1])).reshape(y.shape)
                 res[sp] = core.compute_metrics(y, pred, "classification", "miou")
+                res["samples"][sp] = core.samples_from(data, sp, pred)
             out.append(res)
         out.sort(key=lambda r: -r["va"]["score"])
         return out

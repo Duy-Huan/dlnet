@@ -107,17 +107,25 @@ def read_cube(
     key: str | None = None,
     header: str | Path | None = None,
 ) -> tuple[np.ndarray, dict[str, Any]]:
-    """Read a 3D ``[H, W, B]`` hyperspectral cube from ``.npy`` or ``.mat`` with optional header.
+    """Read a 3D ``[H, W, B]`` hyperspectral cube from ``.npy``, ``.mat`` or ENVI (``.dat``+``.hdr``).
 
-    Supports NumPy ``.npy`` files and MATLAB ``.mat`` files (version 7.3 needs h5py),
+    Supports NumPy ``.npy`` files, MATLAB ``.mat`` files (version 7.3 needs h5py), and ENVI
+    binary/header pairs (all interleaves BSQ/BIL/BIP, byte orders, offsets and data ignore values),
     plus optional ENVI ASCII ``.hdr`` or ``.json`` sidecar metadata files.
 
     References
     ----------
     ENVI Header Format Specification (NV5 Geospatial / L3Harris).
     """
+    from ...importers import envi
+
     p = Path(path)
     suffix = p.suffix.lower()
+    if envi.find_pair(p) is not None:
+        cube, meta = envi.read_envi_cube(p)
+        if header is not None:
+            meta = {**meta, **_read_header(Path(header))}
+        return cube, meta
     if suffix == ".npy":
         raw = np.load(p)
     elif suffix == ".mat":
@@ -134,7 +142,7 @@ def read_cube(
                 )
             raw = next(iter(cubes.values()))
     else:
-        raise ValueError(f"unsupported cube format: {p} (use .npy or .mat)")
+        raise ValueError(f"unsupported cube format: {p} (use .npy, .mat or ENVI .dat+.hdr)")
 
     cube = _as_cube(raw, dtype=np.float32)
     meta = _read_header(Path(header)) if header is not None else {}

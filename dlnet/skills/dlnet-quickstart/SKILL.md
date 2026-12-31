@@ -21,9 +21,12 @@ dlnet start                   # guided: checks, a built-in sample or your --data
 ## With your own data
 
 ```bash
+dlnet start --data PATH                           # a table (add --target COL), a cube, a folder of pictures or recordings
 dlnet plugins                                     # which file formats DLNet reads
 dlnet design --data my.csv --target label --budget 5m --topk 3 --out runs/first
 ```
+
+`dlnet start` explains itself: step 2 says what the data are, what will be learned, how it is judged and what stays unseen, and lists other meanings with their commands. Check these sentences with the user before trusting any number. Correct them with `--plugin`, `--task` or `--time` (the date column of a table). A table without `--target` is refused with its columns and the command to run again. Step 4 compares the best network with the best simple method and ends with commands for this data. `--json` returns the same as fields (`understood`, `result`, `next`).
 
 Open `runs/first/leaderboard.md` first: read its Warnings section, then the verdict (see the skill `dlnet-read-results-honestly`).
 

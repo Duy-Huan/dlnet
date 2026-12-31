@@ -48,16 +48,30 @@ def add_parsers(sub: Any) -> None:
     pp.add_argument("hypothesis", nargs="?", help='exp new: the hypothesis, quoted ("...")')
     pp.add_argument(
         "--template",
-        choices=["research", "bare"],
+        choices=["research", "hsi-sr", "bare"],
         default="research",
         help="new: research = the long-running layout (default); "
+        "hsi-sr = the same layout for hyperspectral super-resolution, with the data protocol, metrics, "
+        "classical methods and a first network; "
         "bare = dlnet.project.yaml, AGENTS.md and git branches only",
     )
-    pp.add_argument("--dest", help="new (research): parent folder of the project (default: .)")
-    pp.add_argument("--git", action="store_true", help="new (research): git init, first commit")
+    pp.add_argument(
+        "--data",
+        help="new --template hsi-sr: the scene (.mat, .npz or .npy, rows x columns x bands); it is "
+        "copied into the project's data/ (default: a small synthetic scene to start with)",
+    )
+    pp.add_argument(
+        "--cube-key",
+        help="new --template hsi-sr: name of the array in --data, when it holds several",
+    )
+    pp.add_argument(
+        "--scale", type=int, help="new --template hsi-sr: upsampling factor (default: 4)"
+    )
+    pp.add_argument("--dest", help="new (not bare): parent folder of the project (default: .)")
+    pp.add_argument("--git", action="store_true", help="new (not bare): git init, first commit")
     pp.add_argument(
         "--github",
-        help="new (research): `create` a GitHub repository (your gh) or link `owner/name`",
+        help="new (not bare): `create` a GitHub repository (your gh) or link `owner/name`",
     )
     pp.add_argument(
         "--visibility",
@@ -198,21 +212,34 @@ def _need(val: str | None, what: str) -> str:
 
 def _run_project(args: Any) -> int:
     act = args.action
-    if act == "new" and args.template == "research":
+    of_sr = (args.data, args.cube_key, args.scale) != (None, None, None)
+    if act == "new" and of_sr and args.template != "hsi-sr":
+        raise CliError(
+            "--data, --cube-key and --scale belong to --template hsi-sr", error_id="E-ARGS-INVALID"
+        )
+    if act == "new" and args.template != "bare":
         res = template.create_project(
             _need(args.target, "project name"),
             args.dest,
             git=args.git,
             github=args.github,
             visibility=args.visibility,
+            template=args.template,
+            data=args.data,
+            cube_key=args.cube_key,
+            scale=args.scale,
         )
+        start = 'dlnet project exp new "..."'
+        if args.template == "hsi-sr":
+            start = "python scripts/train.py E001"
         _emit(
             args,
             res,
-            f"created research project {res['name']} at {res['path']} (package {res['package']})\n"
-            f"next: {command_line('cd', res['path'])} && "
+            f"created {args.template} project {res['name']} at {res['path']} (package {res['package']})\n"
+            + (f"data: {res['data']}\n" if "data" in res else "")
+            + f"next: {command_line('cd', res['path'])} && "
             + ("" if res["git"] else 'git init -b main && git add -A && git commit -m "start" && ')
-            + 'pip install -e . && dlnet project exp new "..."',
+            + f"pip install -e . && {start}",
         )
         return 0
     if act == "promote":

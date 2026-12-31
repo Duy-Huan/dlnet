@@ -356,7 +356,7 @@ TEMPLATE_DATA = {
 }  # fmt: skip
 
 
-@pytest.mark.parametrize("kind", bm.KINDS)
+@pytest.mark.parametrize("kind", [k for k in bm.KINDS if k != "hsi-sr"])
 def test_every_template_is_a_file_that_works(package, kind):
     """The printed file, unchanged, passes the preflight on a batch of the shape its docstring promises."""
     src = bm.template(kind)
@@ -374,6 +374,37 @@ def test_every_template_is_a_file_that_works(package, kind):
     res = net.dlnet_preflight(tr)
     assert res["ok"], res
     assert res["batch_shape"] == [16, *shape] and res["out_shape"] == [16, 2]
+
+
+def test_the_super_resolution_template_starts_at_bicubic_and_a_wrong_size_is_named(
+    package, tmp_path
+):
+    from dlnet.plugins import get_plugin
+
+    cube = np.random.default_rng(0).random((96, 64, 4)).astype(np.float32)
+    np.savez(tmp_path / "s.npz", hr=cube)
+    argv = ["design", "--data", str(tmp_path / "s.npz"), "--plugin", "hsi_sr", "--scale", "2", "--sr-patch", "16"]  # fmt: skip
+    data = get_plugin("hsi_sr").prepare(cli.build_parser().parse_args(argv))
+    train = lambda net: core.make_trainer({"lr": 1e-3, "wd": 0.0, "batch": 4}, net, data, device="cpu", amp="off")  # fmt: skip
+    package(bm.template("hsi-sr"))
+    config = bw.HERE / "config.yaml"
+    config.write_text(json.dumps({**json.loads(config.read_text()), "data": {"scale": 2}}))
+    net = bw.build_model({}, 4, 4)
+    x = torch.rand(2, 4, 8, 8)
+    up = torch.nn.functional.interpolate(x, scale_factor=2, mode="bicubic", align_corners=False)
+    assert torch.equal(net(x), up)  # the last layer starts at zero; `scale` came from the data
+    res = net.dlnet_preflight(train(net))
+    assert res["ok"], res
+    package(
+        "from torch import nn\ndef Net(in_dim, out_dim):\n    return nn.Conv2d(in_dim, out_dim, 1)\n"
+    )
+    flat = bw.build_model({}, 4, 4)
+    res = flat.dlnet_preflight(train(flat))
+    assert (
+        not res["ok"]
+        and "tiles are [4, 4, 16, 16]" in res["message"]
+        and "`scale`" in res["message"]
+    )
 
 
 def test_an_unknown_template_lists_the_kinds():
@@ -458,7 +489,7 @@ def test_the_seeds_and_networks_that_failed_are_in_the_report_not_dropped():
     assert by["b1"]["n"] == 4 and by["b1"]["n_failed"] == 1
     assert any("No comparison for: mlp" in h for h in res["headline"])
     md = bs.markdown({**state, "analysis": res}, res)
-    assert "## Seeds that did not train" in md and "NaN loss" in md
+    assert "## Seeds that did not train" in md and ": seed 3: NaN loss\n" in md
 
 
 def test_hsi_adds_oa_aa_kappa_and_the_accuracy_of_every_class():
@@ -718,7 +749,9 @@ def test_every_option_named_in_a_message_of_the_benchmark_exists_in_the_parser()
     sub = next(
         a for a in parser._actions if getattr(a, "choices", None) and "benchmark" in a.choices
     )
-    known = {o for a in sub.choices["benchmark"]._actions for o in a.option_strings}
+    # a suite file takes the options of `dlnet design`, and its messages name them
+    both = [*sub.choices["benchmark"]._actions, *sub.choices["design"]._actions]
+    known = {o for a in both for o in a.option_strings}
     text = "".join(p.read_text() for p in Path(bm.__file__).parent.glob("benchmark*.py"))
     named = set(re.findall(r"(?<![\w-])(--[a-z][a-z-]+)", text))
     assert named - known == set(), named - known

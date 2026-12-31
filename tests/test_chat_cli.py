@@ -152,11 +152,12 @@ def test_usage_errors_exit_2(ws, tmp_path, monkeypatch, capsys):
     assert chat(ws, "--message", "   ") == 2
     assert chat(ws, "--message", "/model") == 2
     assert "live terminal" in capsys.readouterr().err
-    ids = iter(["ab" + "0" * 30, "ab" + "1" * 30])
+    twin = "cd" if s.uid.startswith("ab") else "ab"  # the first chat has a random id
+    ids = iter([twin + "0" * 30, twin + "1" * 30])
     monkeypatch.setattr(chat_store.uuid, "uuid4", lambda: uuid.UUID(next(ids)))
     ChatStore(ws).create()
     ChatStore(ws).create()  # two chats that share a prefix: it must not pick one silently
-    assert chat(ws, "--session", "ab", "--message", "x") == 2
+    assert chat(ws, "--session", twin, "--message", "x") == 2
     assert "matches 2 chats" in capsys.readouterr().err
     assert chat(ws, "--session", s.uid, "--message", "x", "--model=--bad") == 2
     assert "bad model" in capsys.readouterr().err

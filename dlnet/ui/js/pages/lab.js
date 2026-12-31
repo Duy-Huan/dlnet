@@ -3,6 +3,7 @@ import { LAB_COLORS, curvesChart } from "../charts.js";
 import { act, ctaLink, empty, head, modal, startWithConsent, table, toast } from "../components.js";
 import { DATA_EXT, S, busy, duration, everyWhenBusy, ext, fmt, h, isTable, put, statusEl, store, t, when } from "../core.js";
 import { csvColumns, guessTarget } from "../forms.js";
+import { viewerBox } from "../viewer.js";
 import { colabCard } from "./lab_colab.js";
 import { sweepsCard } from "./lab_sweeps.js";
 
@@ -11,6 +12,7 @@ export async function viewLab(main, _rest, params) {
   const list = h("div", { class: "list" });
   const detail = h("div", { class: "grow card" });
   const filters = h("div", { class: "tabs" });
+  let pictures = { id: null, box: null };  // of the trial that is shown: kept while the page draws itself again
   const cmpBtn = h("button", { type: "button", onclick: () => { st.compare = true; drawDetail(); } });
   const FIN = ["succeeded", "failed", "cancelled", "lost"];
   const test = (x) => ((x.final || {}).test || {}).score;
@@ -30,6 +32,10 @@ export async function viewLab(main, _rest, params) {
         h("span", { class: "two" }, h("span", { class: "mono", title: x.title }, x.title),
           h("span", { class: "meta" }, x.id + " · " + (x.epochs_done || 0) + " " + t("lab.k_epochs").toLowerCase() + (x.best_val !== null && x.best_val !== undefined ? " · " + fmt(x.best_val) : ""))),
         statusEl(x.status)))) : [empty(t("lab.empty"), ctaLink("#/results/models", t("lab.pick_network"), true))]));
+  }
+  function picturesOf(x) {
+    if (pictures.id !== x.id) pictures = { id: x.id, box: viewerBox("trial/" + x.id) };
+    return pictures.box.of(x.status + x.epochs_done);
   }
   async function control(action, extra) {
     return tool("dlnet_trial_control", { trial: st.id, action, ...(extra || {}) });
@@ -73,6 +79,7 @@ export async function viewLab(main, _rest, params) {
       h("p", { class: "hint" }, t("lab.package") + ": ", h("a", { href: "#/results/model/" + encodeURIComponent(x.package) }, x.package), " · " + t("lab.data") + ": ", h("span", { class: "mono" }, x.data), " · " + t("lab.backend") + ": " + (x.host || x.backend) + (x.colab_units !== null && x.colab_units !== undefined ? " · " + t("colab.units_used", { n: x.colab_units }) : "") + " · " + t("lab.files") + ": " + x.files.join(", ")),
       x.job_id ? h("p", {}, h("a", { href: "#/toolbox/jobs?id=" + encodeURIComponent(x.job_id) }, t("lab.open_job"))) : null,
       /^https?:\/\//.test(x.mlflow_url || "") ? h("p", {}, h("a", { href: x.mlflow_url, target: "_blank", rel: "noopener noreferrer" }, t("lab.open_mlflow"))) : null,
+      fin ? picturesOf(x) : null,
       st.report ? h("details", { open: true }, h("summary", { class: "hint" }, t("lab.report")), h("pre", { class: "code u-white-space-pre-wrap" }, st.report)) : null].filter(Boolean));
   }
   async function drawCompare() {

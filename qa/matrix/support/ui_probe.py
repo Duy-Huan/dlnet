@@ -122,7 +122,7 @@ def main() -> int:
         for k in sorted(k for k in INV if k.startswith("ui:form:")):
             name = k.split(":", 2)[2]
             c = cmds.get(name)
-            flags = {o["flag"] or o["dest"] for o in (c or {}).get("options", [])}
+            flags = lib.form_flags((c or {}).get("options", []))
             want = {i.split(":", 2)[2] for i in INV if i.startswith(f"cli:{name}:")}
             rep.check(
                 k,

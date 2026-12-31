@@ -279,11 +279,15 @@ class LabTools:
 
         act, bs = a.get("action", "list"), self.benchmarks
         if act == "list":
-            return {"benchmarks": bs.listing()}
+            from .benchmark_suite import Suites
+
+            return {"benchmarks": bs.listing(), "suites": Suites(bs).listing()}
+        if act.startswith("suite_"):
+            return self._benchmark_suite(act.removeprefix("suite_"), a, progress, cancelled)
         if act == "template":
             if not a.get("kind"):
                 raise ServiceError(
-                    "template needs `kind` (tabular, image, series or hsi)",
+                    "template needs `kind` (tabular, image, series, hsi or hsi-sr)",
                     error_id="E-ARGS-INVALID",
                 )
             head = "".join(f"# {x}".rstrip() + "\n" for x in benchmark_model.INTERFACE.splitlines())
@@ -318,10 +322,12 @@ class LabTools:
             hp = {k: a[k] for k in benchmark.HP_KEYS if a.get(k) not in (None, "")}
             self._check_hp_epochs(hp)
             if act == "check":
-                return {"checks": bs.check(models, a["against"], a["data"], hp, a.get("model_arg"))}
+                return {"checks": bs.check(models, a["against"], a["data"], hp, a.get("model_arg"),
+                                           sr_base=a.get("sr_base"))}  # fmt: skip
             grid = a.get("lr_grid") or benchmark.LR_GRID
             return bs.start(models, a["against"], a["data"], hp, int(a.get("seeds", benchmark.DEFAULT_SEEDS)),
-                            a.get("model_arg"), a.get("lr"), a.get("tune", True) is not False, grid, a.get("name"))  # fmt: skip
+                            a.get("model_arg"), a.get("lr"), a.get("tune", True) is not False, grid, a.get("name"),
+                            sr_base=a.get("sr_base"))  # fmt: skip
         if not a.get("benchmark"):
             raise ServiceError(f"{act} needs `benchmark`", error_id="E-ARGS-INVALID")
         name = a["benchmark"]
@@ -329,6 +335,26 @@ class LabTools:
             g = bs.get(name)
             return {**g, "markdown": benchmark_stats.markdown(g, g["analysis"])}
         return {"export": lambda: bs.export(name), "cancel": lambda: bs.cancel(name)}[act]()
+
+    def _benchmark_suite(self, act: str, a: dict, progress, cancelled) -> dict:
+        """`suite_*` of `dlnet_benchmark`: check and run are jobs that run `dlnet benchmark suite`."""
+        from . import benchmark_suite, benchmark_suite_spec, benchmark_suite_view
+
+        if act == "template":
+            return {"file": benchmark_suite_spec.template(a.get("kind") or "hsi-sr")}
+        suites = benchmark_suite.Suites(self.benchmarks)
+        if not a.get("suite"):
+            what = "the suite file" if act in ("check", "run") else "the name of the suite"
+            raise ServiceError(f"suite_{act} needs `suite` ({what})", error_id="E-ARGS-INVALID")
+        if act == "show":
+            return benchmark_suite_view.page(suites.get(a["suite"]), a.get("tables") or "metric")
+        if act == "export":
+            return suites.export(a["suite"], a.get("tables") or "metric")
+        spec = suites.load(a["suite"])
+        self._check_epochs(spec["epochs"])
+        argv = [*service.python(), "benchmark", "suite", act, str(self.ws.path(a["suite"])), "--workspace", str(self.ws.root)]  # fmt: skip
+        job = self.jobs.submit("suite", argv, cwd=self.ws.root, title=f"suite {act} {spec['name']}", extra={"suite": spec["name"]})  # fmt: skip
+        return self._wait(job, a, progress, cancelled)
 
     @staticmethod
     def _rank_of(g: dict) -> dict:

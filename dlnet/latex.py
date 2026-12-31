@@ -69,6 +69,27 @@ def rows(board: dict) -> list[dict]:
     return out
 
 
+def _against(v: dict) -> str:
+    """The caption's sentences about top-1 minus the references on the same samples."""
+    pairs = v.get("paired")
+    if not pairs:
+        return ""
+
+    def one(p):
+        if p["low"] is None:
+            return ""
+        sure = "" if p["reliable"] else f"; only {p['units']} independent units, not reliable"
+        return (f"{p['diff']:+.4f} against {esc(p['reference'])} (95\\,\\% interval {p['low']:+.4f} to "
+                f"{p['high']:+.4f}{sure})")  # fmt: skip
+
+    val, test = one(pairs["val"]), one(pairs["test"][0])
+    if not val or not test:
+        return ""
+    return (f" DLNet top-1 on the same samples: validation {val}; test, the closest reference, {test}. "
+            f"Intervals: paired bootstrap over {pairs['val']['units']} validation and "
+            f"{pairs['test'][0]['units']} test units ({esc(pairs['val']['unit'])}).")  # fmt: skip
+
+
 def table(board: dict, label: str = "tab:dlnet") -> str:
     rs = rows(board)
     metric = esc(board.get("metric", "score"))
@@ -103,6 +124,7 @@ def table(board: dict, label: str = "tab:dlnet") -> str:
             r"$^\dagger$/$^\ddagger$: significantly worse/better than the DLNet top-1 "
             "(paired t-test on test, Holm-corrected, $p<0.05$)."
         )
+    caption = caption.rstrip() + _against(board.get("verdict") or {})
     lines += [r"\bottomrule", r"\end{tabular}", f"\\caption{{{caption}}}", f"\\label{{{label}}}",
               r"\end{table}"]  # fmt: skip
     return "\n".join(lines) + "\n"

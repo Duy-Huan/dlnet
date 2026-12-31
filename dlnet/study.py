@@ -35,7 +35,7 @@ from .project.manifest import file_digests
 from .service import NAME, ServiceError
 from .sharedlock import Busy, SharedLock
 from .study_motifs import package_in
-from .trials import FINAL, IGNORE, Trials, _read, _write
+from .trials import ENDED, IGNORE, Trials, _read, _write
 from .zoo import core, cost
 
 DIR = "studies"
@@ -52,6 +52,12 @@ METRIC = "validation score (higher is better)"
 
 def _bad(text: str, error_id: str = "E-ARGS-INVALID") -> ServiceError:
     return ServiceError(text, error_id=error_id)
+
+
+def deleted_note(g: dict) -> str:
+    """A line below the result of `Studies.get` when it comes from the file written at its end."""
+    n = len(g["deleted"]) if g["status"] == "done" else 0
+    return f"\n{n} of its trainings were deleted: the numbers are those written when it ended." if n else ""  # fmt: skip
 
 
 def _sha1(doc) -> str:
@@ -79,6 +85,8 @@ class Studies:
     """The studies of a workspace. Like `Sweeps`, `advance()` is the whole scheduler: safe to call
     from anywhere, any number of times, so a CLI, a server or a restarted process picks up the same
     study."""
+
+    REPORT = "study.json"  # the result, written when the study ends
 
     def __init__(self, trials: Trials):
         self.trials, self.ws = trials, trials.ws
@@ -297,12 +305,12 @@ class Studies:
         lost = [
             it
             for it in items
-            if it["error"] or (it["trial"] and self.trials.get(it["trial"])["status"] == "failed")
+            if it["error"] or (it["trial"] and self._seen(it["trial"])["status"] == "failed")
         ]
         if s["status"] not in ("failed", "cancelled") and not (s["status"] == "done" and lost):
             return
         for it in items:
-            if it["trial"] and self.trials.get(it["trial"])["status"] == "failed":
+            if it["trial"] and self._seen(it["trial"])["status"] == "failed":
                 it.update(trial=None, error=None, attempts=0)
             elif it["error"] or (it["trial"] and s["status"] == "cancelled"):
                 it.update(error=None, attempts=0)
@@ -372,7 +380,7 @@ class Studies:
         try:
             t = self.trials.start(
                 f"{DIR}/{s['id']}/variants/{it['variant']}", s["data"], {**hp, "seed": it["seed"]},
-                title=f"{s['id']} - {it['variant']} - seed {it['seed']}")  # fmt: skip
+                title=f"{s['id']} - {it['variant']} - seed {it['seed']}", view={"mb": 0})  # fmt: skip
         except ServiceError as e:
             it["error"] = str(e)
             return False
@@ -397,14 +405,14 @@ class Studies:
         for it in s["items"]:
             if not it["trial"]:
                 continue
-            t = self.trials.get(it["trial"])
-            if t["status"] not in FINAL:
+            t = self._seen(it["trial"])
+            if t["status"] not in ENDED:
                 live += 1
-            elif t["status"] in ("lost", "cancelled"):
+            elif t["status"] in ("lost", "cancelled", "deleted"):
                 it["attempts"] += 1
                 if it["attempts"] >= MAX_ATTEMPTS:
                     it["error"] = f"the trial was stopped {it['attempts']} times"
-                elif (self.trials.path(it["trial"]) / "last.pt").exists():
+                elif t["status"] != "deleted" and (self.trials.path(it["trial"]) / "last.pt").exists():  # fmt: skip
                     self.trials.resume(it["trial"])
                     live += 1
                 else:
@@ -423,23 +431,19 @@ class Studies:
     def _settle(self, s: dict) -> None:
         """Fail the study when the original cannot train; finish it when every item is decided."""
         states = {
-            id(it): (self.trials.get(it["trial"])["status"] if it["trial"] else None)
+            id(it): (self._seen(it["trial"])["status"] if it["trial"] else None)
             for it in s["items"]
         }
         for it in s["items"]:
             if it["variant"] == "original" and (it["error"] or states[id(it)] == "failed"):
-                why = (
-                    it["error"]
-                    or self.trials.get(it["trial"])["error"]
-                    or "see the log of its trial"
-                )
+                why = it["error"] or self._seen(it["trial"])["error"] or "see the log of its trial"
                 for o in s["items"]:
-                    if o["trial"] and states[id(o)] not in FINAL:
+                    if o["trial"] and states[id(o)] not in ENDED:
                         self.trials.cancel(o["trial"])
                 s.update(status="failed", finished=time.time(),
                          error=f"the original did not train (seed {it['seed']}): {why}; there is nothing to compare with")  # fmt: skip
                 return
-        if all(it["error"] or states[id(it)] in FINAL for it in s["items"]):
+        if all(it["error"] or states[id(it)] in ENDED for it in s["items"]):
             s.update(status="done", finished=time.time())
 
     def cancel(self, name: str) -> dict:
@@ -450,11 +454,29 @@ class Studies:
                 s.update(status="cancelled", finished=time.time())
                 _write(d / "state.json", s)
                 for it in s["items"]:
-                    if it["trial"] and self.trials.get(it["trial"])["status"] not in FINAL:
+                    if it["trial"] and self._seen(it["trial"])["status"] not in ENDED:
                         self.trials.cancel(it["trial"])
             return self.get(name)
 
     # ------------------------------------------------------------------ reading
+
+    def _seen(self, trial_id: str) -> dict:
+        """The record of a training. One that was deleted, or cannot be read, is `deleted` with the reason: it
+        keeps nobody from the other trainings, studies and benchmarks."""
+        try:
+            return self.trials.get(trial_id)
+        except ServiceError as e:
+            gone = e.error_id == "E-NOT-FOUND"
+            return {"id": trial_id, "status": "deleted", "error": f"its training {trial_id} was deleted" if gone else str(e)}  # fmt: skip
+
+    def _deleted(self, s: dict) -> list[str]:
+        tried = [it["trial"] for it in s["items"] if it["trial"]]
+        return [t for t in tried if self._seen(t)["status"] == "deleted"]
+
+    def _kept(self, d: Path, s: dict, deleted: list[str]) -> dict | None:
+        """The analysis written when the study ended, for one whose trainings were deleted since."""
+        report = _read(d / self.REPORT) if deleted and s["status"] == "done" else None
+        return report["analysis"] if report and report["status"] == "done" else None
 
     def _runs(self, s: dict) -> tuple[dict, dict, int]:
         """`(runs, failed, finished)`: the scores of the trials that succeeded, the reasons of those
@@ -463,7 +485,7 @@ class Studies:
         failed: dict = {}
         decided = 0
         for it in s["items"]:
-            t = self.trials.get(it["trial"]) if it["trial"] else None
+            t = self._seen(it["trial"]) if it["trial"] else None
             status = t["status"] if t else None
             fin = (t or {}).get("final") or {}
             val = (fin.get("val") or {}).get("score", (t or {}).get("best_val"))
@@ -476,7 +498,7 @@ class Studies:
                 failed.setdefault(it["variant"], {})[it["seed"]] = (
                     "the training ended without a validation score"
                 )
-            elif it["error"] or status == "failed":
+            elif it["error"] or status in ("failed", "deleted"):
                 msg = it["error"] or (t or {}).get("error") or "the training failed"
                 failed.setdefault(it["variant"], {})[it["seed"]] = msg
             else:
@@ -492,8 +514,9 @@ class Studies:
             else _read(d / "state.json")
         )
         runs, failed, decided = self._runs(s)
-        res = study_stats.analyze(s["variants"], runs, failed, s["seeds"])
-        return {**s, "progress": {"decided": decided, "total": len(s["items"])}, "study": self._meta(s),
+        deleted = self._deleted(s)
+        res = self._kept(d, s, deleted) or study_stats.analyze(s["variants"], runs, failed, s["seeds"])  # fmt: skip
+        return {**s, "deleted": deleted, "progress": {"decided": decided, "total": len(s["items"])}, "study": self._meta(s),
                 "analysis": res}  # fmt: skip
 
     @staticmethod
@@ -518,7 +541,7 @@ class Studies:
         res = g["analysis"]
         keep = ("id", "status", "error", "created", "finished", "package", "data", "hparams", "seeds", "epochs",
                 "ranked_epochs", "original", "study")  # fmt: skip
-        (d / "study.json").write_text(jsonsafe.dumps({**{k: g[k] for k in keep}, "analysis": res}, indent=2), encoding="utf-8")  # fmt: skip
+        (d / self.REPORT).write_text(jsonsafe.dumps({**{k: g[k] for k in keep}, "analysis": res}, indent=2), encoding="utf-8")  # fmt: skip
         (d / "study.md").write_text(study_stats.markdown(g["study"], res), encoding="utf-8")
         (d / "study.tex").write_text(study_stats.latex_table(g["study"], res, label=f"tab:{re.sub(r'[^A-Za-z0-9]', '', name)}"), encoding="utf-8")  # fmt: skip
         return {k: self.ws.rel(d / f"study.{k}") for k in ("json", "md", "tex")}

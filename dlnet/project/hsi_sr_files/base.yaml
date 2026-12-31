@@ -1,0 +1,19 @@
+# Defaults of every experiment. configs/exp/E0NN.yaml overrides keys of this file (deep merge).
+seeds: [1, 2, 3]      # one training per seed; compare experiments on the same seeds, at least 3
+data:
+  dir: data
+  scenes: [synthetic]    # must be the scenes of the split file; scripts/make_split.py --scene adds one
+  splits: splits/splits.json   # the protocol: regions, scale, degradation, noise (never edited here)
+model:
+  name: small_edsr       # bicubic, back_projection (no training), small_edsr, or your own
+  small_edsr:            # the options of a model are under its name
+    width: 64
+    blocks: 8
+    base: bicubic        # the image it adds its correction to: bicubic, or back_projection (knows the blur)
+train:
+  device: auto        # the GPU when torch can use one, else the CPU
+  loss: l1            # l1 or mse
+  epochs: 100
+  batch_size: 16
+  lr: 0.0005          # falls to 0 along a cosine
+  augment: true       # flips and transpose; switched off for a blur with a direction (aniso-gauss, motion)

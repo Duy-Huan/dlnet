@@ -5,6 +5,8 @@
                                                                       the preflight only: build, one forward and backward pass
     dlnet benchmark --model mymodel.py:Net --against runs/x --data data/d.csv --target y --seeds 5
     dlnet benchmark show|export|cancel NAME     dlnet benchmark list
+    dlnet benchmark suite --template hsi-sr > suite.yaml       many scenes and conditions in one table
+    dlnet benchmark suite check|run suite.yaml     dlnet benchmark suite show|export NAME     dlnet benchmark suite list
 
 Every network (yours, the baselines of the run, the classical references) is compared on the same
 split, preprocessing, epochs and seeds, through the ordinary trials. Run the same command again to
@@ -19,11 +21,12 @@ import json
 import sys
 import time
 
-from . import benchmark, benchmark_model, benchmark_stats, service, trials
+from . import benchmark, benchmark_model, benchmark_stats, service, sr_start, study, trials
 from .cli_util import WORKSPACE_HELP, positive_int, workspace_default
 from .service import ServiceError
 
-ACTIONS = ("run", "check", "show", "export", "cancel", "list")
+ACTIONS = ("run", "check", "show", "export", "cancel", "list", "suite")
+SUITE_ACTIONS = ("check", "run", "show", "export", "list")
 
 
 def add_parser(sub):
@@ -31,12 +34,17 @@ def add_parser(sub):
                        "same split, epochs and seeds, paired statistics, a table for the paper "
                        "(benchmarks/<name>/ of the workspace; also in the dashboard and as an MCP tool)")  # fmt: skip
     p.add_argument("action", nargs="?", default="run", choices=ACTIONS,
-                   help="run (default) = train and compare, resumable; check = the preflight only; show | export | cancel NAME; list")  # fmt: skip
-    p.add_argument("name", nargs="?", help="show | export | cancel: the benchmark name")
+                   help="run (default) = train and compare, resumable; check = the preflight only; show | export | cancel NAME; list; "
+                   "suite = many scenes and conditions in one table, from a file")  # fmt: skip
+    p.add_argument("name", nargs="?", help="show | export | cancel: the benchmark name; suite: check (read all, estimate the time, "
+                   "train nothing) | run (resumable) | show | export | list")  # fmt: skip
+    p.add_argument("suite", nargs="?", metavar="SUITE", help="suite check | run: the suite file (.yaml or .json); suite show | export: "
+                   "the name of the suite, or its file")  # fmt: skip
     p.add_argument("--workspace", default=workspace_default(), help=WORKSPACE_HELP)
     p.add_argument("--json", action="store_true", help="print JSON (for scripts and AI)")
     p.add_argument("--template", choices=benchmark_model.KINDS,
-                   help="print a working network file for this data kind (and the interface it follows), then stop")  # fmt: skip
+                   help="print a working network file for this data kind (and the interface it follows), then stop; with "
+                   "`suite`: print a commented suite file (hsi-sr or hsi)")  # fmt: skip
     p.add_argument("--model", action="append", metavar="FILE.py:Name",
                    help="your network: a class or function in a plain PyTorch file, called Name(in_dim, out_dim); "
                    "repeat for several (the first is the one the others are compared with)")  # fmt: skip
@@ -62,12 +70,19 @@ def add_parser(sub):
     p.add_argument("--lr", type=float, help="fix the learning rate of YOUR network (no search for it); the baselines are still "
                    "searched and the report says so")  # fmt: skip
     p.add_argument("--lr-grid", default=",".join(f"{g:g}" for g in benchmark.LR_GRID),
-                   help="learning rates every network is tried at (validation only, on a tuning seed), comma separated")  # fmt: skip
+                   help="learning rates every network is tried at (validation only, on a tuning seed), comma separated; "
+                   "with one rate nothing is searched, every network trains at it")  # fmt: skip
     p.add_argument("--no-tune", action="store_true", help="no learning-rate search: each baseline keeps the rate of its "
                    "design, yours the rate of the first baseline (or --lr)")  # fmt: skip
     p.add_argument("--wd", type=float, help="weight decay of every network (default: each baseline its own, yours the first baseline's)")  # fmt: skip
     p.add_argument("--batch", type=positive_int, help="batch size of every network")
-    p.add_argument("--jobs", type=positive_int, default=1, help="trainings at the same time")
+    p.add_argument("--sr-base", choices=sr_start.CHOICES,
+                   help="super-resolution: the image every network starts from, bicubic or back-projection (its iterations come "
+                   "from the design, or are chosen on validation); yours gets it as the module `base`. Default: each baseline "
+                   "as it was designed, yours like the first one. `both` is for `dlnet design` only")  # fmt: skip
+    p.add_argument("--jobs", type=positive_int, default=1, help="trainings at the same time (a suite on a GPU: always one)")  # fmt: skip
+    p.add_argument("--tables", choices=("metric", "scene"), default="metric",
+                   help="suite show | export: one table per metric (a column per scene and condition), or one per scene")  # fmt: skip
     p.add_argument("--run-name", dest="run_name", help="benchmark name (default: made from the settings, so the same command goes on)")  # fmt: skip
     return p
 
@@ -121,31 +136,96 @@ def _grid(text: str) -> tuple[float, ...]:
     return grid
 
 
+def _suite(args, bs: benchmark.Benchmarks) -> int:
+    """`dlnet benchmark suite ...` (dlnet/benchmark_suite.py)."""
+    from . import benchmark_suite, benchmark_suite_view, claims
+
+    act = args.name
+    if act not in SUITE_ACTIONS:
+        raise ServiceError(
+            f"dlnet benchmark suite {act or ''}: write check FILE, run FILE, show NAME, export NAME or list "
+            "(a suite file to start from: dlnet benchmark suite --template hsi-sr)", error_id="E-ARGS-INVALID")  # fmt: skip
+    out = sys.stderr if args.json else sys.stdout
+    suites = benchmark_suite.Suites(bs, lambda line: print(f"[suite] {line}", file=out, flush=True))
+    if act == "list":
+        rows = suites.listing()
+        _out(args, {"suites": rows}, "\n".join(f"{r['id']:<40} {r['done']}/{r['total']} cells done, {r['failed']} failed" for r in rows) or "no suites yet")  # fmt: skip
+        return 0
+    if not args.suite:
+        raise ServiceError(f"suite {act} needs the {'suite file' if act in ('check', 'run') else 'name of the suite'}", error_id="E-ARGS-INVALID")  # fmt: skip
+    if act == "check":
+        res = suites.check(suites.load(args.suite))
+        _out(args, res, benchmark_suite_view.check_text(res))
+        return 1 if res["problems"] else 0
+    if act == "run":
+        try:
+            g = suites.run(args.suite, args.jobs)
+        except KeyboardInterrupt:
+            print("stopped; run the same command again to go on", file=sys.stderr)
+            return 130
+    else:  # by its name, or by the file that `suite run` was given
+        by_file = args.suite.lower().endswith((".yaml", ".yml", ".json"))
+        g = suites.get(suites.load(args.suite)["name"] if by_file else args.suite)
+    files = suites.export(g["id"], args.tables) if act != "show" else {"folder": None, "files": []}
+    if act == "export":
+        found = "\n".join(claims.lines(claims.findings(g)))
+        _out(args, files, "\n".join(files["files"]) + f"\n\n{claims.TITLE}\n{found}")
+        return 0
+    said = f"\nfiles: {', '.join(files['files'])}" if files["files"] else ""
+    _out(args, {**g, "files": files["files"]}, benchmark_suite_view.markdown(g, args.tables) + said)
+    if act == "show" or all(c["status"] == "done" for c in g["cells"]):
+        return 0
+    late = [c["cell"] for c in g["cells"] if c["status"] != "done"]
+    print(f"dlnet benchmark suite: not finished: {', '.join(late)}; the same command tries them again", file=sys.stderr)  # fmt: skip
+    return 1
+
+
+def _template(args) -> int:
+    if args.action == "suite":
+        from . import benchmark_suite_spec
+
+        print(benchmark_suite_spec.template(args.template), end="")
+        return 0
+    head = "".join(f"# {line}".rstrip() + "\n" for line in benchmark_model.INTERFACE.splitlines())
+    print(head + "\n" + benchmark_model.template(args.template), end="")
+    return 0
+
+
 def run(args) -> int:
     if args.template:
-        head = "".join(
-            f"# {line}".rstrip() + "\n" for line in benchmark_model.INTERFACE.splitlines()
-        )
-        print(head + "\n" + benchmark_model.template(args.template), end="")
-        return 0
+        try:
+            return _template(args)
+        except ServiceError as e:
+            print(f"dlnet benchmark: {e}", file=sys.stderr)
+            return 2
     ws = service.Workspace(args.workspace)
     jobs = service.Jobs(ws, args.jobs)
     bs = benchmark.Benchmarks(trials.Trials(ws, jobs, any_folder=service.at_terminal()))
     bs.poll = 1.0
     act = args.action
     try:
+        if act == "suite":
+            return _suite(args, bs)
         if act == "list":
             rows = bs.listing()
             _out(args, {"benchmarks": rows}, "\n".join(f"{r['id']:<40} {r['status']:<9} {r['decided']}/{r['total']}  {r['data']}" for r in rows) or "no benchmarks yet")  # fmt: skip
         elif act == "check":
             _need(args, "model", "against", "data")
-            res = bs.check(args.model, args.against, args.data, _hparams(args), args.model_arg)
+            res = bs.check(
+                args.model,
+                args.against,
+                args.data,
+                _hparams(args),
+                args.model_arg,
+                sr_base=args.sr_base,
+            )
             _out(args, {"checks": res}, "\n".join(f"{r['model']}: ok, batch {r['batch_shape']} -> output {r['out_shape']}"
                                                  + "".join(f"\n  warning: {w}" for w in r["warnings"]) for r in res))  # fmt: skip
         elif act == "run":
             _need(args, "model", "against", "data")
             g = bs.start(args.model, args.against, args.data, _hparams(args), args.seeds, args.model_arg,
-                         args.lr, not args.no_tune, _grid(args.lr_grid), args.run_name, args.jobs, driver=False)  # fmt: skip
+                         args.lr, not args.no_tune, _grid(args.lr_grid), args.run_name, args.jobs, driver=False,
+                         sr_base=args.sr_base)  # fmt: skip
             if not args.json:
                 print(
                     f"[benchmark] {g['id']}: {len(g['items'])} trainings so far, folder benchmarks/{g['id']}",
@@ -167,7 +247,7 @@ def run(args) -> int:
                 raise ServiceError(f"{act} needs the benchmark name", error_id="E-ARGS-INVALID")
             if act == "show":
                 g = bs.get(args.name)
-                _out(args, g, benchmark_stats.markdown(g, g["analysis"]))
+                _out(args, g, benchmark_stats.markdown(g, g["analysis"]) + study.deleted_note(g))
             elif act == "export":
                 files = bs.export(args.name)
                 _out(args, files, "\n".join(files.values()))

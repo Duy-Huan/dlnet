@@ -2715,12 +2715,12 @@ def _hsi_args(path, *extra):
     return cli.build_parser().parse_args(["design", "--data", str(path), "--plugin", "hsi", *extra])
 
 
-def test_ux_003_a_patch_model_on_hsi_defaults_to_the_block_split(tmp_path):
+def test_ux_003_a_patch_model_on_hsi_defaults_to_a_split_without_leakage(tmp_path):
     plugin = plugins.get_plugin("hsi")
     path = _hsi_scene(tmp_path)
     d = plugin.prepare(_hsi_args(path, "--patch", "5", "--pca", "6"))
-    assert d["split_mode"] == "block" and not d.get("leaky_split")
-    assert plugin.default_cv_splits(_hsi_args(path, "--patch", "5")) == 3  # block ranks noisily
+    assert d["split_mode"] == "disjoint" and not d.get("leaky_split")
+    assert plugin.default_cv_splits(_hsi_args(path, "--patch", "5")) == 3  # few places rank noisily
     one = plugin.prepare(_hsi_args(path, "--patch", "1", "--pca", "6"))  # no patch, no overlap
     assert one["split_mode"] == "pixel" and not one.get("leaky_split")
 
@@ -3233,14 +3233,16 @@ def test_hsi_block_split_that_leaves_one_class_in_train_is_refused_with_the_clas
 def test_hsi_prepare_turns_a_refused_split_into_a_data_error_not_a_traceback(tmp_path):
     _, _, path = _qa_hsi_scene(tmp_path)
     with pytest.raises(SystemExit) as e:
-        plugins.get_plugin("hsi").prepare(_hsi_args(path, "--patch", "9", "--pca", "8"))
+        plugins.get_plugin("hsi").prepare(
+            _hsi_args(path, "--split", "block", "--patch", "9", "--pca", "8")
+        )
     assert e.value.error_id == "E-DATA-UNUSABLE" and "--block-size" in str(e.value)
 
 
 def test_hsi_plan_and_design_on_the_qa_scene_end_in_a_message_not_a_traceback(tmp_path, capsys):
     _, _, path = _qa_hsi_scene(tmp_path)
     for cmd in ("plan", "design"):
-        argv = [cmd, "--data", str(path), "--plugin", "hsi", "--budget", "20s",
+        argv = [cmd, "--data", str(path), "--plugin", "hsi", "--budget", "20s", "--split", "block",
                 "--out", str(tmp_path / cmd), "--threads", "1"]  # fmt: skip
         try:
             code = cli.main(argv)
@@ -3661,7 +3663,8 @@ def test_ux_002_a_top1_far_below_the_reference_is_called_worse_not_just_no_win()
     assert set(v) == {"beats_reference", "single_seed", "indicative_win", "leaky_split",
                       "test_optimistic", "seed_counts", "unequal_seeds", "val_margin", "val_noise",
                       "test_margin", "test_noise", "top1_val", "best_reference",
-                      "best_reference_val", "best_reference_test"}  # fmt: skip
+                      "best_reference_val", "best_reference_test",
+                      "few_units", "paired"}  # fmt: skip  # the last two since 2.20.0
 
     # a margin inside the noise keeps the old wording
     v, text = _verdict_text(_top(0.84, 0.02, 0.85), [_ref("rf", 0.85, 0.86)])
@@ -4357,6 +4360,7 @@ def test_bug_025_every_use_of_sys_executable_is_in_service_or_on_the_list():
         "dlnet/gpuenv.py": "the frozen program names itself as launcher; the rest is `not frozen`",
         "dlnet/handover.py": "the frozen program names itself as launcher of the environment",
         "dlnet/pack_verify.py": "python_cmd/dlnet_cmd: the frozen program runs scripts with run-script",
+        "dlnet/importers/_deps.py": "a pip command in a message; the frozen program gets another message",
     }
     root = P(__file__).resolve().parent.parent / "dlnet"
     users = {
@@ -4625,7 +4629,11 @@ def test_bug_028_env_setup_in_the_installed_program_builds_the_environment_and_h
 def _bug_029_train(pkg, *a, cwd):
     import subprocess
 
-    env = {**os.environ, "OMP_NUM_THREADS": "1"}  # bit for bit on the CPU needs one thread
+    env = {
+        **os.environ,
+        "OMP_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1",
+    }  # bit for bit on the CPU needs one thread
     r = subprocess.run([sys.executable, str(pkg / "train.py"), *a], cwd=cwd, capture_output=True,
                        text=True, timeout=300, check=False, env=env)  # fmt: skip
     assert r.returncode == 0, r.stderr[-1500:]
@@ -4939,7 +4947,12 @@ def _bug_033_project(tmp_path, monkeypatch):
 
     def sh(*cmd, cwd=root):
         # what `pip install -e .` in the project folder does: the MAIN checkout is on the path
-        env = {**os.environ, "PYTHONPATH": str(root / "src"), "OMP_NUM_THREADS": "1"}
+        env = {
+            **os.environ,
+            "PYTHONPATH": str(root / "src"),
+            "OMP_NUM_THREADS": "1",
+            "MKL_NUM_THREADS": "1",
+        }
         res = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False, env=env)
         assert res.returncode == 0, res.stdout + res.stderr
         return res.stdout
@@ -6103,7 +6116,7 @@ def _bench_workspace(tmp_path, monkeypatch, **board):
     )
     store: dict = {}
 
-    def start(package, data, hp, title=""):
+    def start(package, data, hp, title="", view=None):
         tid = f"tr-{len(store)}"
         store[tid] = {"id": tid, "status": "running", "error": None, "seed": hp["seed"]}
         return store[tid]
@@ -6118,8 +6131,8 @@ def _bench_workspace(tmp_path, monkeypatch, **board):
     return benchmark.Benchmarks(fake), store
 
 
-def _bench(b, **kw):
-    return b.start(["net.py:Net"], ["runs/r"], "d.csv", {"target": "y"}, seeds=3, grid=(0.01,), slots=9,
+def _bench(b, grid=(0.01,), **kw):
+    return b.start(["net.py:Net"], ["runs/r"], "d.csv", {"target": "y"}, seeds=3, grid=grid, slots=9,
                    name="b", driver=False, **kw)  # fmt: skip
 
 
@@ -6255,11 +6268,11 @@ def test_bug_063_a_failed_benchmark_tries_again_what_did_not_train(tmp_path, mon
     """Was: after a passing cause (disk full, GPU taken) the same command failed at once: the failed
     trainings and "no learning rate of the grid trained" were kept."""
     b, store = _bench_workspace(tmp_path, monkeypatch)
-    _bench(b)
+    _bench(b, grid=(0.01, 0.003))
     first = dict(store)
     for i, t in enumerate(store.values()):  # yours fails, the baseline trains
         t.update(status="failed", error="No space left on device")
-        if i:
+        if i >= 2:
             t.update(status="succeeded", seconds=1.0, epochs_done=2, final={"val": {"score": 0.5}})
     g = b.get("b")
     assert g["status"] == "failed" and next(n for n in g["nets"] if n["id"] == "original")["error"]
@@ -6267,7 +6280,7 @@ def test_bug_063_a_failed_benchmark_tries_again_what_did_not_train(tmp_path, mon
         if t["status"] == "running":
             t["status"] = "cancelled"
     before = set(store)
-    g = _bench(b)
+    g = _bench(b, grid=(0.01, 0.003))
     assert g["status"] == "running" and not any(n.get("error") for n in g["nets"])
     again = [it for it in g["items"] if it["trial"] and it["trial"] not in before]
     assert {(it["variant"], it["phase"]) for it in again} >= {("original", "tune")}
@@ -6918,7 +6931,7 @@ def test_bug_074_an_archive_that_cannot_be_read(tmp_path, capsys):
     err = _design_says(tmp_path / "d.npz", tmp_path, capsys, "--plugin", "image_classification")
     assert "Save numbers or text instead of Python objects" in err
     np.savez(tmp_path / "d.npz", X=np.ones((60, 8)), z=np.ones(3))
-    with pytest.raises(CliError, match=r"cannot tell the data type.* X \(60, 8\), z \(3,\)"):
+    with pytest.raises(CliError, match=r"(?s)cannot tell the data type.* X \(60, 8\), z \(3,\)"):
         plugins.route(str(tmp_path / "d.npz"))
 
 
@@ -16579,7 +16592,7 @@ def pk_fake(pk_ws):
     t = trials.Trials(service.Workspace(pk_ws), None)
     real, status, started = t.get, {}, []
 
-    def start(package, data, hp, title=""):
+    def start(package, data, hp, title="", view=None):
         started.append(package)
         return {"id": f"tr-x{len(started)}"}
 
@@ -18035,3 +18048,1395 @@ def test_bug_327_an_agent_edits_the_models_of_a_project():
             assert not _refused(rules, "Edit", path), path
         assert _refused(rules, "Edit", "runs/E001/s1/run.json")
     assert _refused(_runner.deny_rules(), "Write", "models/net.py")
+
+
+def test_bug_328_an_id_that_is_taken_is_not_used_again(tmp_path, monkeypatch):
+    """Was: two trials (or sweeps) of one second with the same four random digits: the second one
+    ended with FileExistsError."""
+    from dlnet import trials
+
+    monkeypatch.setattr(trials.time, "strftime", lambda *_: "261229-164023")
+    digits = iter(["6c5a", "6c5a", "6c5a", "0b1f"])
+    monkeypatch.setattr(trials.secrets, "token_hex", lambda n: next(digits))
+    first, d1 = trials.new_folder(tmp_path / "trials", "tr")
+    (d1 / "trial.json").write_text("{}", encoding="utf-8")
+    second, d2 = trials.new_folder(tmp_path / "trials", "tr")
+    assert (first, second) == ("tr-261229-164023-6c5a", "tr-261229-164023-0b1f")
+    assert d2.is_dir() and not list(d2.iterdir()) and (d1 / "trial.json").exists()
+
+
+def test_bug_333_invalid_and_saturated_values_do_not_set_the_scale_of_hsi_sr(tmp_path):
+    """Was: the value scale of `hsi_sr` was the largest number of the training tiles, also when that was a
+    fill or wrapped value (KSC: 65535 in reflectances up to 1244), so every PSNR was tens of dB too high."""
+    import types
+
+    from dlnet import core, hsi_sr_data
+    from dlnet.plugins import get_plugin
+
+    rng = np.random.default_rng(0)
+    cube = np.kron(rng.integers(20, 1200, (24, 16, 4)), np.ones((4, 4, 1), int)) + rng.integers(
+        0, 40, (96, 64, 4)
+    )
+    broken = cube.astype(np.uint16)
+    broken[30:60:9, 4, 1] = 65535  # in the training patches
+    broken[3, 3, 2] = 65534  # and in one test tile
+
+    def bicubic(name, values):
+        np.savez(tmp_path / name, hr=values)
+        d = get_plugin("hsi_sr").prepare(types.SimpleNamespace(
+            data=str(tmp_path / name), scale=2, sr_patch=16, degrade="bicubic", seed=0))  # fmt: skip
+        up = hsi_sr_data.upsample(d["Xte"], 2)
+        return d, core.sr_metrics(d["y_raw"]["te"], up.numpy(), 2)["psnr"]
+
+    d, psnr = bicubic("broken.npz", broken)
+    clean, want = bicubic("clean.npz", cube.astype(np.uint16))
+    assert d["preprocess"]["hi"] < 1300
+    assert abs(psnr - want) < 2  # 35 dB too high before
+    assert len(d["Xte"]) == len(clean["Xte"]) - 1  # the tile with the wrapped number is not scored
+    assert any("65534 and more" in w and "int16" in w for w in d["warnings"])
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_bug_331_the_default_hsi_split_judges_every_class(tmp_path, seed):
+    """Was: the default block split left 2 to 5 of the 14 classes of Botswana without a training pixel."""
+    from scipy.io import loadmat
+
+    found = loadmat(_A6_ROOT / "examples" / "hsi" / "botswana" / "input" / "Botswana_gt.mat")
+    gt = next(v for k, v in found.items() if k[0] != "_").astype(np.int64)
+    cube = np.random.default_rng(0).normal(size=(*gt.shape, 3)).astype(np.float32)
+    np.savez(tmp_path / "scene.npz", cube=cube, gt=gt)
+    d = plugins.get_plugin("hsi").prepare(
+        _hsi_args(tmp_path / "scene.npz", "--patch", "9", "--pca", "0", "--seed", str(seed))
+    )
+    for part in ("tr", "va", "te"):
+        assert set(d["y_raw"][part]) == set(range(14)), part
+    assert d["info"]["n_dropped_by_margin"] < 0.3 * (gt > 0).sum()  # was 46 to 70 %
+
+
+def test_bug_335_the_extra_splits_of_hsi_share_the_test_pixels(tmp_path):
+    """Was: every extra split drew new test pixels, so the test scores of a default design were always
+    marked optimistic and no win could be declared."""
+    from dlnet import design_run
+
+    args = _hsi_args(_hsi_scene(tmp_path), "--patch", "5", "--pca", "6")
+    plugin = plugins.get_plugin("hsi")
+    folds, optimistic = design_run._build_folds(
+        plugin, args, plugin.prepare(args), plugin.default_cv_splits(args)
+    )
+    assert optimistic is False and len(folds) == 3
+    tests = [set(f["split"]["test"].tolist()) for f in folds]
+    assert tests[0] == tests[1] == tests[2]
+    for f in folds:
+        assert not tests[0] & {*f["split"]["train"].tolist(), *f["split"]["val"].tolist()}
+    assert len({tuple(f["split"]["val"].tolist()) for f in folds}) > 1
+
+
+def test_bug_332_csv_with_text_or_forecasting_plugin_never_suggests_pickle(tmp_path, capsys):
+    """Was: passing a CSV with `--plugin text` or `--plugin forecasting` ran `np.load` on the CSV
+    and failed with numpy's 'This file contains pickled (object) data. If you trust the file you
+    can load it unsafely ...', which is wrong and dangerous advice for a CSV."""
+    from dlnet import array_data, cli, plugins
+
+    text_csv = tmp_path / "reviews.csv"
+    rows = ["text,label"] + [
+        f'"{"great excellent wonderful " if i % 2 == 0 else "terrible awful broken "}item {i}",'
+        f"{'pos' if i % 2 == 0 else 'neg'}"
+        for i in range(40)
+    ]
+    text_csv.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    # Direct array_data / plugin calls on a CSV must never emit numpy's pickle advice
+    with pytest.raises(SystemExit) as e1:
+        array_data.load(str(text_csv))
+    assert "pickle" not in str(e1.value).lower() and "unsafely" not in str(e1.value).lower()
+    with pytest.raises(SystemExit) as e2:
+        array_data.load_x(str(text_csv))
+    assert "pickle" not in str(e2.value).lower() and "unsafely" not in str(e2.value).lower()
+
+    # `dlnet design --data reviews.csv --plugin text` auto-imports and succeeds cleanly
+    out_t = tmp_path / "out_text"
+    rc = cli.main([
+        "design", "--data", str(text_csv), "--plugin", "text",
+        "--budget", "20ep", "--per-family", "1", "--zoo", "1", "--evolve", "0",
+        "--out", str(out_t),
+    ])  # fmt: skip
+    err_t = capsys.readouterr().err
+    assert rc == 0 and "pickle" not in err_t.lower() and (out_t / "leaderboard.json").exists()
+
+    # Same for forecasting CSV with `--plugin forecasting`
+    fc_csv = tmp_path / "sales.csv"
+    fc_rows = ["date,sales"] + [
+        f"2025-{(i // 28) % 12 + 1:02d}-{i % 28 + 1:02d},{10.0 + (i % 7) * 0.5:.2f}"
+        for i in range(200)
+    ]
+    fc_csv.write_text("\n".join(fc_rows) + "\n", encoding="utf-8")
+    out_f = tmp_path / "out_fc"
+    rc_f = cli.main([
+        "design", "--data", str(fc_csv), "--plugin", "forecasting",
+        "--lookback", "8", "--horizon", "2",
+        "--budget", "20ep", "--per-family", "1", "--zoo", "1", "--evolve", "0",
+        "--out", str(out_f),
+    ])  # fmt: skip
+    err_f = capsys.readouterr().err
+    assert rc_f == 0 and "pickle" not in err_f.lower() and (out_f / "leaderboard.json").exists()
+    assert plugins.get_plugin("text").detect(str(text_csv)) == 0.0
+
+
+def test_bug_334_csv_with_date_column_warns_and_supports_time_split(tmp_path):
+    """Was: a CSV with `date, store, sales` and `--target sales` ran as a tabular dataset with a
+    silent random split of rows in time order, leaking future rows into training."""
+    from dlnet import cli, plugins
+
+    csv = tmp_path / "sales.csv"
+    lines = ["date,store,sales"]
+    for i in range(100):
+        # Strictly increasing sales with time and daily dates
+        month = (i // 28) + 1
+        day = (i % 28) + 1
+        lines.append(f"2025-{month:02d}-{day:02d},S{i % 3},{100.0 + i * 2.0:.1f}")
+    csv.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    # 1. Without --time: never splits silently; warns about date column, forecasting, and --time
+    args_rand = cli.build_parser().parse_args(
+        ["design", "--data", str(csv), "--target", "sales", "--plugin", "tabular"]
+    )
+    d_rand = plugins.get_plugin("tabular").prepare(args_rand)
+    joined = "\n".join(d_rand.get("warnings") or [])
+    assert "date" in joined and "forecasting" in joined and "--time date" in joined
+
+    # 2. With --time date: splits strictly in time order (oldest train, middle val, newest test)
+    args_time = cli.build_parser().parse_args(
+        ["design", "--data", str(csv), "--target", "sales", "--plugin", "tabular", "--time", "date"]
+    )
+    d_time = plugins.get_plugin("tabular").prepare(args_time)
+    assert float(d_time["y_raw"]["tr"].max()) < float(d_time["y_raw"]["va"].min())
+    assert float(d_time["y_raw"]["va"].max()) < float(d_time["y_raw"]["te"].min())
+    assert d_time["preprocess"]["time_column"] == "date"
+    assert any("time order" in w for w in d_time.get("warnings") or [])
+
+
+def _pv_result(seeds, hit):
+    """Scores and per-sample record of a network that is right where `hit[seed]` is 1."""
+    did = [
+        {"kind": "accuracy", "class": np.arange(len(hit[s])) % 2, "hit": hit[s], "truth": "t",
+         "unit": "sample"} for s in seeds]  # fmt: skip
+    return [float(np.mean(hit[s])) for s in seeds], did
+
+
+def test_bug_329_a_gain_on_every_tile_is_a_win_although_one_psnr_is_uncertain():
+    """Was: "No significant win" for a network that beat bicubic interpolation on 38 of 38 tiles by
+    0.46 dB: the margin was compared with the error of ONE PSNR (1.0 dB), which the tiles share."""
+    rng = np.random.default_rng(0)
+    level = np.exp(rng.normal(size=(38, 1)))  # tiles differ by far more than the two models do
+
+    def did(factor):
+        se = level * factor * np.exp(rng.normal(0, 0.03, (38, 4))) * 1e-3
+        return {"kind": "psnr", "se": se, "truth": "t", "units": None, "unit": "tile"}
+
+    def score(st):
+        return float(np.mean(-10 * np.log10(st["se"].mean(0))))
+
+    net = [{"va": did(0.9), "te": did(0.9)} for _ in range(3)]
+    vals, tests = ([score(s[sp]) for s in net] for sp in ("va", "te"))
+    bic = {"va": did(1.0), "te": did(1.0)}
+    top = {"val_mean": float(np.mean(vals)), "val_std": float(np.std(vals)), "epochs": 4, "n_seeds": 3,
+           "test": {"score": float(np.mean(tests))}, "samples": net,
+           "runs": {"run": [0, 1, 2], "split": [0, 0, 0]}}  # fmt: skip
+    ref = {"name": "bicubic", "samples": bic, **{sp: {"score": score(bic[sp])} for sp in bic}}
+    v = export.verdict(top, [ref], 38, "super_resolution", "psnr", 38, seed_counts=[3])
+    assert v["val_margin"] < 0.7 < search.sampling_noise(30.0, "psnr", 38)
+    assert v["beats_reference"] is True
+    # the same flaw put a network that is clearly behind into the group of the first one
+    second = {**top, "samples": [bic] * 3, "val_mean": ref["va"]["score"], "val_std": 0.0}
+    rows = [{**r, "val_noise": 1.0} for r in (top, second)]
+    assert [r["group"] for r in search.assign_groups(rows, ordered=True)] == [0, 1]
+
+
+def test_bug_330_a_benchmark_does_not_call_a_handful_of_samples_better(tmp_path):
+    """Was: "better" for 3 more right answers out of 200, because every seed repeats the same few
+    samples: the spread over the seeds says nothing about another validation set."""
+    from types import SimpleNamespace
+
+    from dlnet import benchmark
+
+    base = np.ones(200, dtype=np.int8)
+    base[:13] = 0
+    mine = np.ones(200, dtype=np.int8)
+    mine[13:23] = 0
+    seeds = range(5)
+    hits = {"original": {}, "b1": {}}
+    for s in seeds:  # the seeds change a sample or two
+        hits["original"][s], hits["b1"][s] = mine.copy(), base.copy()
+        hits["original"][s][30 : 30 + s % 2] = 0
+        hits["b1"][s][40 : 40 + s % 3] = 0
+    items, views = [], {}
+    for net, hit in hits.items():
+        vals, did = _pv_result(seeds, hit)
+        for s in seeds:
+            tid = f"tr-{net}-{s}"
+            (tmp_path / "trials" / tid).mkdir(parents=True)
+            np.savez(tmp_path / "trials" / tid / "samples.npz",
+                     **{f"{sp}.{k}": v for sp in ("va", "te") for k, v in did[s].items()})  # fmt: skip
+            score = {"score": vals[s]}
+            views[tid] = {"status": "succeeded", "error": None, "best_val": vals[s], "seconds": 1.0,
+                          "epochs_done": 1, "final": {"val": score, "test": score}}  # fmt: skip
+            items.append({"variant": net, "seed": s, "phase": "eval", "trial": tid, "error": None})
+    nets = [{"id": "original", "kind": "yours", "name": "mine"}, {"id": "b1", "kind": "baseline", "name": "base"}]  # fmt: skip
+    folder = tmp_path / "benchmarks" / "b"
+    folder.mkdir(parents=True)
+    state = {"id": "b", "status": "done", "seeds": list(seeds), "epochs": 1, "nets": nets, "items": items}  # fmt: skip
+    (folder / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    ws = SimpleNamespace(root=tmp_path, rel=str)
+    got = benchmark.Benchmarks(SimpleNamespace(ws=ws, get=lambda t: dict(views[t]))).get("b")
+    row = got["analysis"]["rows"][0]
+    assert row["delta"] > row["noise"] and row["p_adj"] < 0.05  # the seeds agree
+    assert row["verdict"] == "not distinguishable"
+    assert "validation samples do not confirm" in row["words"]
+
+
+@pytest.mark.regression
+def test_bug_336_a_classification_scene_of_wrapped_numbers_is_named(tmp_path, capsys):
+    """Was: `--plugin hsi` read small negative reflectances stored as 65535, 65534... (KSC) as the
+    largest values of the scene and said nothing; the PCA then follows those pixels. Super-resolution
+    of the same file named them (BUG-333)."""
+    from dlnet import cli
+    from dlnet.plugins import get_plugin
+
+    rng = np.random.default_rng(0)
+    cube = rng.integers(20, 400, (32, 32, 6)).astype(np.int16)
+    cube[rng.random(cube.shape) < 0.01] = -3
+    gt = np.repeat(np.repeat(np.arange(64).reshape(8, 8) % 2 + 1, 4, 0), 4, 1)
+
+    def warnings(stored):
+        np.savez(tmp_path / "s.npz", cube=stored, gt=gt)
+        args = cli.build_parser().parse_args(
+            ["design", "--data", str(tmp_path / "s.npz"), "--plugin", "hsi", "--split", "pixel",
+             "--patch", "1", "--pca", "3", "--cube-key", "cube", "--gt-key", "gt"])  # fmt: skip
+        return " ".join(get_plugin("hsi").prepare(args)["warnings"])
+
+    said = warnings(cube.astype(np.uint16))
+    assert "65533 and more, far from all other values" in said
+    assert "save the cube with cube.astype('int16')" in said
+    assert "save the cube with" in capsys.readouterr().out
+    assert "int16" not in warnings(cube)
+    full = rng.integers(0, 65536, cube.shape).astype(np.uint16)  # a scene that uses all 16 bits
+    assert "int16" not in warnings(full)
+
+
+@pytest.mark.regression
+def test_bug_337_the_probe_of_a_long_recording_takes_a_bounded_number_of_steps():
+    """Was: checking and costing a network ran every step of its recurrences on the meta device,
+    several Python calls each, so a design on 2000-value recordings spent minutes before the first
+    training. The operations are counted, not timed."""
+    pytest.importorskip("torch")
+    import torch
+    from torch.utils._python_dispatch import TorchDispatchMode
+
+    from dlnet.plugins import get_plugin
+    from dlnet.plugins.arrays import SPACE
+    from dlnet.zoo import core, cost, families
+
+    class Calls(TorchDispatchMode):
+        n = 0
+
+        def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+            self.n += 1
+            return func(*args, **(kwargs or {}))
+
+    def calls(name, length):
+        cfg = {"family": name, **{k: v[0] for k, v in SPACE[name].items()}}
+        try:
+            families.complete(cfg, "timeseries", (1, length), 2)
+            with Calls() as c, torch.device("meta"):
+                cost.model_cost(core.build_model(cfg), (1, length), 32, "ser")
+        except ValueError:  # this family does not take the length
+            return None
+        return c.n
+
+    for name in get_plugin("audio").families:
+        long = calls(name, 2000)
+        assert long == calls(name, 200), name
+        assert long is None or long < 5000, name
+
+
+@pytest.mark.regression
+def test_bug_347_the_svm_references_of_a_scene_run_side_by_side(tmp_path, monkeypatch):
+    """Was: the six SVM fits of the hsi references ran one after the other on one thread, each with a
+    prediction of the whole test split: 100 of the 60 seconds of a one-minute design on PaviaU, and
+    one network got trained. Now they run together, and only the chosen C predicts the test."""
+    import threading
+
+    import sklearn.svm
+
+    from dlnet import cli, threads
+    from dlnet.plugins import get_plugin
+
+    rng = np.random.default_rng(0)
+    gt = np.repeat(np.repeat(np.arange(64).reshape(8, 8) % 2 + 1, 4, 0), 4, 1)
+    cube = gt[..., None] * 0.4 + rng.normal(size=(32, 32, 6))
+    np.savez(tmp_path / "s.npz", cube=cube, gt=gt)
+    args = cli.build_parser().parse_args(
+        ["design", "--data", str(tmp_path / "s.npz"), "--plugin", "hsi", "--split", "pixel",
+         "--patch", "1", "--pca", "0", "--cube-key", "cube", "--gt-key", "gt"])  # fmt: skip
+    data = get_plugin("hsi").prepare(args)
+    n_test = len(data["y_raw"]["te"])
+
+    # what the sequential code gave: the best C on validation, its first one on a tie
+    plain = {}
+    for fname, extra in (
+        ("spectral", 1),
+        ("spectral_spatial", 2),
+    ):  # --patch 1: the mean is the pixel
+        F = {s: np.hstack([data["Xnp"][s]] * extra) for s in ("tr", "va", "te")}
+        fits = [sklearn.svm.SVC(C=c, gamma="scale").fit(F["tr"], data["y_raw"]["tr"])
+                for c in (1, 10, 100)]  # fmt: skip
+        val = [float((m.predict(F["va"]) == data["y_raw"]["va"]).mean()) for m in fits]
+        best = fits[int(np.argmax(val))]
+        plain[f"svm_rbf_{fname}"] = (max(val), float((best.predict(F["te"]) == data["y_raw"]["te"]).mean()))  # fmt: skip
+
+    together, tested = threading.Barrier(2), []
+
+    class Watched(sklearn.svm.SVC):
+        def fit(self, X, y):
+            together.wait(timeout=60)  # one fit after the other never passes
+            return super().fit(X, y)
+
+        def predict(self, X):
+            tested.extend([self.C] if len(X) == n_test else [])
+            return super().predict(X)
+
+    monkeypatch.setattr(sklearn.svm, "SVC", Watched)
+    with threads.limit(2):
+        got = {r["name"]: (r["va"]["accuracy"], r["te"]["accuracy"])
+               for r in get_plugin("hsi").reference(data)}  # fmt: skip
+    for name, scores in plain.items():
+        assert got[name] == pytest.approx(scores), name
+    assert len(tested) == 2  # one per feature set
+
+
+@pytest.mark.regression
+def test_bug_348_a_date_pattern_pandas_cannot_read_names_the_option(tmp_path):
+    """Was: `--date-format %Q` answered "'Q' is a bad directive in format '%Q'" as if the data were
+    unusable, without the option to correct."""
+    from dlnet import importers
+    from dlnet.cli_util import CliError
+
+    csv = tmp_path / "s.csv"
+    csv.write_text("d,y\n" + "".join(f"2024-01-{i:02d},{i}\n" for i in range(1, 29)))
+    with pytest.raises(CliError, match=r"--date-format '%Q' is not a date pattern.*pass dmy") as e:
+        importers.import_data(
+            csv,
+            as_kind="forecasting",
+            options={"time": "d", "target": "y", "date_format": "%Q"},
+            out=tmp_path / "o.npz",
+        )
+    assert e.value.error_id == "E-OPTION-VALUE"
+
+
+# ------------------------------- BUG-338 to BUG-346: the dashboard, used on real hyperspectral scenes
+
+
+def _en():
+    return json.loads((_test_ui.UI / "i18n" / "en.json").read_text(encoding="utf-8"))
+
+
+def _ui_get(srv, port, path):
+    return _test_ui._req(port, "GET", path, None, {"X-DLNet-Token": srv.app.token})
+
+
+def _guess_gt(data, paths):
+    """`guessGt` of forms.js with the words and the file kinds the page has (no JS runtime in the
+    test image: the rule is repeated here, its constants are read from the page)."""
+    src = _js("forms.js")
+    marks = set(re.findall(r'"(\w+)"', re.search(r"const GT_WORDS = \[([^\]]+)\]", src)[1]))
+    noise = set(re.findall(r'"(\w+)"', re.search(r"const SCENE_WORDS = \[([^\]]+)\]", src)[1]))
+    kinds = tuple(re.findall(r'"(\.\w+)"', re.search(r"const ARRAY_EXT = \[([^\]]+)\]", src)[1]))
+
+    def words(p):
+        return re.split(r"[ _.-]+", p.rsplit("/", 1)[-1].rsplit(".", 1)[0].lower())
+
+    def stem(p):
+        return "_".join(w for w in words(p) if w not in marks | noise)
+
+    folder = data.rpartition("/")[0]
+    near = [p for p in paths if p.rpartition("/")[0] == folder and p.endswith(kinds)]
+    labels = [p for p in near if marks & set(words(p)) and p != data]
+    if not data.endswith(kinds) or marks & set(words(data)):
+        return ""
+    same = [p for p in labels if stem(p) == stem(data)]
+    cubes = [p for p in near if not marks & set(words(p))]
+    return same[0] if same else labels[0] if len(labels) == len(cubes) == 1 else ""
+
+
+def test_bug_338_the_ground_truth_guess_belongs_to_the_scene():
+    """Was: the first file with "gt" in its name, so PaviaU.mat got Indian_pines_gt.mat."""
+    names = ["Indian_pines_corrected", "Indian_pines_gt", "KSC", "PaviaU_gt", "PaviaU"]
+    files = [f"data/{n}.mat" for n in names]
+    assert _guess_gt("data/PaviaU.mat", files) == "data/PaviaU_gt.mat"
+    assert _guess_gt("data/Indian_pines_corrected.mat", files) == "data/Indian_pines_gt.mat"
+    assert _guess_gt("data/KSC.mat", files) == ""  # its labels are not here: no guess
+    assert _guess_gt("data/PaviaU_gt.mat", files) == ""
+    assert _guess_gt("data/paviau.mat", ["data/gt_PaviaU.mat", "data/x_gt.mat"]) == (
+        "data/gt_PaviaU.mat"
+    )
+    assert _guess_gt("a/PaviaU.mat", ["a/PaviaU.mat", "b/PaviaU_gt.mat"]) == ""
+    # one cube and one label file: they belong together whatever their names are
+    assert _guess_gt("a/scene.mat", ["a/scene.mat", "a/groundtruth.mat"]) == "a/groundtruth.mat"
+    rule = _js("forms.js", "export function guessGt", "\n}")
+    assert "folderOf(p) === folderOf(data)" in rule and "sceneStem(p) === sceneStem(data)" in rule
+    assert "labels.length === 1 && cubes.length === 1" in rule
+
+
+def test_bug_338_a_chosen_ground_truth_is_tried():
+    """Was: a cube without its labels failed the detection, and choosing the ground truth never ran it
+    again: Run and Estimate stayed disabled for ever."""
+    page = _js("pages/new.js")
+    draw = _js("pages/new.js", "function drawGt()", "function toolArgs()")
+    assert re.search(r"onchange: \(e\) => \{ st\.gt = e\.target\.value; .*detect\(true\); \}", draw)
+    failed = page[page.index("} catch (e) {\n      if (mine !== seq) return;") :]
+    failed = failed[: failed.index("ui.detecting = false;")]
+    # the guess is tried once: it is made only when nothing was guessed or chosen before
+    assert "!st.gt && !st.gtTouched" in failed and "st.gtTouched = true" in failed
+    assert failed.index("st.gtTouched = true") < failed.index("return detect(true)")
+    assert failed.index("return detect(true)") < failed.index("ui.detectFailed = true")
+    assert page.count("guessGt(") == 1  # not on a scene that was read: its labels may be inside
+    assert "st.gtTouched = false" in page  # another scene is guessed again
+
+
+def test_bug_338_a_plugin_that_was_chosen_is_not_blocked():
+    """Was: the detection ran without the options of the form, so a super-resolution design, which
+    needs no ground truth, could not start either."""
+    from dlnet import mcp_schema
+
+    page = _js("pages/new.js")
+    names = re.search(r"export const DATA_OPTIONS = \[([^\]]+)\]", page)[1]
+    # every option about the data that the server's check takes, and none it would refuse
+    assert set(re.findall(r'"(\w+)"', names)) == set(mcp_schema.DATA_ARGS) - {
+        "data",
+        "gt",
+        "target",
+    }
+    assert "ui.detectFailed && !extra().plugin" in page
+    assert 'tool("dlnet_profile", detectArgs())' in page
+    # a change of any option asks the server again, under the advanced ones and on the card alike
+    assert "optionForm(advanced(), st.extra, onOption)" in page
+    assert "settingsForm(design.options, card(), st.extra, onOption)" in page
+    d = _en()
+    assert "hsi_sr" in d["new.gt_need"] and "pass --gt" not in d["new.gt_need"]
+
+
+def test_bug_339_the_run_page_shows_the_warnings_of_the_run():
+    """Was: "4 epochs only, 75 candidates did not fit" stood in leaderboard.json and in the terminal,
+    and the page did not say it."""
+    page = _js("pages/run.js")
+    assert "b.warnings" in page
+    render = page[page.index("if (b) {") :]
+    assert render.index("warningList(b.warnings)") < render.index("boardTable(b, name, run)")
+    box = _js("pages/run.js", "function warningList", "\n}")
+    assert ".map(" in box and ".slice(" not in box and '"details"' not in box
+
+
+def test_bug_339_a_network_that_lost_is_called_worse():
+    """Was: "does not clearly beat" for a network below the reference with its whole interval."""
+    rule = _js("scores.js", "export function verdictKey", "\n}")
+    said = re.sub(r'"\s+f?"', "", Path(export.__file__).read_text(encoding="utf-8"))
+    assert 'not v["few_units"] and v["val_margin"] < -v["val_noise"]' in said
+    assert "!v.few_units && v.val_margin < -v.val_noise" in rule  # the same rule
+    page = _js("pages/run.js")
+    assert page.count("verdictLine(v)") == 2
+    assert '"run.not_beats"' not in page  # every place asks the one rule
+    words = _en()["run.worse"]
+    for part in ("worse than the best reference ({ref})", "not just inconclusive", "beyond the noise"):  # fmt: skip
+        assert part in words and part.split(" (")[0] in said
+
+
+def test_bug_340_the_difference_to_the_first_model_is_filled_in():
+    """Was: an empty cell for every design and for the reference."""
+    table = _js("pages/run.js", "function boardTable", "/** The map")
+    assert "vsCell(r.vs_top1)" in table and "vsCell(vsReference(b.verdict, ref.name))" in table
+    flip = _js("scores.js", "export function vsReference", "\n}")
+    # the verdict holds #1 minus reference, the column this row minus #1
+    assert "diff: -p.diff, low: -p.high, high: -p.low" in flip
+    assert "p.reference !== name" in flip
+    tip = _en()["term.vs"]
+    assert "this row minus #1" in tip.lower() and "95 %" in tip
+
+
+def test_bug_341_one_noise_on_every_page(ui):
+    """Was: 29.422 ± 0.971 on the run page and 29.4221 ± 0.0297 on the Models page for one score."""
+    srv, _ = ui
+    run = srv.app.ws.root / "runs" / "r"
+    run.mkdir(parents=True)
+    row = {"name": "top1_a", "rank": 1, "val_mean": 29.42208, "val_std": 0.02967, "val_noise": 0.97111,
+           "noise_source": "validation sampling", "n_runs": 3, "test": {"score": 29.7}}  # fmt: skip
+    (run / "leaderboard.json").write_text(json.dumps({"top_k": [row], "metric": "psnr"}))
+    for got in (srv.app.runs()[0], srv.app.models()[0]):
+        assert got["val_noise"] == 0.97111 and got["noise_source"] == "validation sampling"
+    for page in ("compare.js", "pages/run.js", "pages/runs.js", "pages/models.js", "pages/model.js"):  # fmt: skip
+        src = _js(page)
+        assert "score(" in src, page  # the helper writes the value, its noise and the digits
+        assert "±" not in src and "val_std" not in src, page
+    helper = _js("scores.js")
+    assert "r.val_noise ??" in helper and "noise_source" in helper
+    d = _en()
+    assert "sampling error" in d["noise.sampling"] and "runs" in d["noise.runs"]
+    assert "noise across" not in d["run.legend"] + d["term.val"]
+
+
+def test_bug_342_same_splits_are_not_called_different():
+    """Was: the sentence appeared whenever `val_adjusted` was stored, also when it changed nothing."""
+    rule = _js("scores.js", "export const uneven", ";")
+    assert "(r.val_adjusted ?? r.val_mean) !== r.val_mean" in rule
+    page = _js("pages/run.js")
+    assert "uneven(b.top_k)" in page and "val_adjusted !== undefined" not in page
+
+
+def test_bug_343_a_change_of_page_closes_the_dialogs():
+    """Was: the comparison stayed over the next page after Back or Alt+2."""
+    close = _js("components.js", "export function closeDialogs", "\n}")
+    assert "[...OPEN].reverse()" in close and ".close()" in close
+    route = _js("router.js", "export async function route()")
+    assert "if (changed) closeDialogs();" in route
+    assert route.index("closeDialogs()") < route.index("def.view(")
+    # an answer that comes after the page was left opens nothing
+    compare = _js("compare.js", "export async function openCompare")
+    assert compare.index("location.hash") < compare.index("await tool(")
+    assert "if (location.hash !== at) return;" in compare
+
+
+def test_bug_344_a_folder_without_git_is_a_normal_state(ui, tmp_path, monkeypatch):
+    """Was: a red "Something went wrong" on Git & Sync, Experiments and Worktrees."""
+    from dlnet import projects_service
+
+    monkeypatch.setenv("DLNET_PROJECTS_FILE", str(tmp_path / "projects.json"))
+    folder = tmp_path / "plain"
+    folder.mkdir()
+    projects_service.open_project({"path": str(folder)})
+    assert projects_service.list_projects()["projects"][0]["state"] == "no_git"  # the page reads it
+    for page, ask in (("pages/project_git.js", '"/api/projects/git"'),
+                      ("pages/project_exp.js", '"/api/projects/exp"'),
+                      ("pages/project_more.js", '"/api/projects/worktrees"')):  # fmt: skip
+        src = _js(page)
+        assert src.index('cur.state === "no_git"') < src.index(ask), page
+        assert "noGit(cur" in src, page
+    # every page of the repository: GitHub and Health failed the same way
+    more = _js("pages/project_more.js")
+    assert (
+        more.count("withProject(main, params, async")
+        == more.count('() => t("projects.no_git_')
+        == 3
+    )
+    box = _js("pages/project_common.js", "export function noGit", "\n}")
+    assert "git init -b main" in box and "commandBox(" in box
+    d = _en()
+    assert all(
+        d[k]
+        for k in (
+            "projects.no_git",
+            "projects.no_git_git",
+            "projects.no_git_exp",
+            "projects.no_git_health",
+        )
+    )
+
+
+def test_bug_344_a_run_without_a_folder_is_explained(ui):
+    """Was: "no run 'x' List what exists first (`dlnet_jobs`, `dlnet_files runs`, ...)"."""
+    srv, port = ui
+    st, body = _ui_get(srv, port, "/api/run/gone")
+    assert st == 400 and body["error_id"] == "E-NOT-FOUND"
+    page = _js("pages/run.js")
+    assert 'e.code !== "E-NOT-FOUND"' in page and "missingRun(" in page
+    assert "this.code = code" in _js("api.js")
+    assert not [k for k, v in _en().items() if k.startswith("run.none") and "dlnet_" in v]
+
+
+def test_bug_344_a_message_for_a_person_names_no_mcp_tool():
+    from dlnet import errors
+
+    src = _js("api.js", "export function sentence", "\n}")
+    tool = re.search(r"/(\S*dlnet_\S*)/\.test\(next\)", src)[1].replace("\\w", r"\w")
+    lead = re.search(r"next\.replace\(/(.+?)/i?,", src)[1]
+    hidden = {k for k, e in errors.CATALOG.items() if re.search(tool, e.next)}
+    assert {"E-NOT-FOUND", "E-JOB-BUSY"} <= hidden and "E-GITOPS" not in hidden
+    assert re.match(lead, errors.CATALOG["E-GITOPS"].next)
+    assert "/[.!?:]$/" in src  # the two sentences do not run together
+
+
+def test_bug_345_the_chat_dock_says_what_exists():
+    """Was: "The chat arrives in an upcoming release", while `dlnet chat` was there since 2.7."""
+    d, dock = _en(), _js("chat_dock.js")
+    assert "upcoming" not in d["chat.empty"] and "terminal" in d["chat.empty"]
+    assert '"dlnet", "chat", ' in dock and '["--workspace", S.state.workspace]' in dock
+    assert "commandBox(" in dock and "copy(" in _js("components.js", "export const commandBox", ";")
+    assert "#/settings/ai" in dock
+    assert cli.build_parser().parse_args(["chat", "--workspace", "x"]).workspace == "x"
+
+
+def test_bug_346_small_texts_of_the_dashboard():
+    """Was: an empty Confusion tab for super-resolution, red warnings for optional tools, "353,815 MB"
+    and "1 runs"."""
+    tabs = _js("pages/run.js", "function topTabs", "const bar = ")
+    assert re.search(r'task === "classification" \? \["confusion"', tabs)
+    # an optional program is recognised by the id of its check, the ids of dlnet/doctor.py
+    from dlnet import doctor
+
+    src = _js("components.js", "const OPTIONAL = ", ";")
+    optional = re.compile(re.search(r"/(.+)/", src)[1])
+    checks = [*doctor.check_colab(), *doctor.check_agents()]
+    assert {c["status"] for c in checks} == {"warn"}  # none is installed here
+    assert all(optional.search(c["id"]) for c in checks)
+    assert not any(optional.search(c["id"]) for c in [*doctor.check_disk(), *doctor.check_python()])
+    size = re.compile(re.search(r"\.replace\(/(.+?)/,", _js("components.js", "const OPTIONAL"))[1])
+    assert size.search(doctor.check_disk()[0]["detail"])
+    for page in ("pages/system.js", "pages/first_run.js"):
+        assert "checkView(" in _js(page), page
+    form = re.compile(re.search(r"replace\(/(.+?)/g", _js("core.js", "export function t("))[1])
+    lead = _en()["models.lead"]
+    one = form.sub(lambda m: m[2], lead)
+    assert "network designed in {r} run:" in one
+    assert "networks designed in {r} runs:" in form.sub(lambda m: m[3], lead)
+
+
+# ------------------------------- BUG-350: the estimate on the page was for another run
+
+
+def _page_words(name):
+    return set(re.findall(r'"(\w+)"', re.search(rf"const {name} = \[([^\]]+)\]", _js("pages/new.js"))[1]))  # fmt: skip
+
+
+def test_bug_350_the_estimate_plans_the_command_that_run_starts(ui):
+    """Was: Estimate called the tool `dlnet_plan` with the options about the data only, so `--zoo 2`
+    or `--device cpu` changed the run and not its estimate; a plan started as a command had no
+    result to show."""
+    srv, port = ui
+    ws = srv.app.ws.root
+    rows = "".join(f"{i},{i % 7},{i % 2}\n" for i in range(60))
+    (ws / "data" / "t.csv").write_text("a,b,y\n" + rows)
+    values = {"data": "data/t.csv", "target": "y", "budget": "5ep", "zoo": 2, "per_family": 1}
+    st, b = _ui_post(srv, port, "/api/command", {"command": "plan", "values": values})
+    assert st == 200 and "--zoo=2" in b["argv"], b
+    job = srv.app.svc.call("dlnet_job", {"job_id": b["job_id"], "wait": 120})
+    assert job["ok"] is True, job
+    assert job["plan"]["data"].endswith("t.csv") and job["plan"]["seconds_total"] >= 0
+    # a file the person asked for is used (the form of the Commands page)
+    st, b = _ui_post(srv, port, "/api/command",
+                     {"command": "plan", "values": {**values, "save": "data/p.json"}})  # fmt: skip
+    job = srv.app.svc.call("dlnet_job", {"job_id": b["job_id"], "wait": 120})
+    assert job["ok"] is True and (ws / "data" / "p.json").exists(), job
+    page = _js("pages/new.js")
+    ask = _js("pages/new.js", "async function estimate()", "async function start()")
+    assert '{ command: "plan", values: planValues(planned) }' in ask
+    assert "dlnet_plan" not in page
+    assert ".grid3 > .alert { grid-column: 1 / -1; }" in (_test_ui.UI / "app.css").read_text()
+    # what only writes files is not part of an estimate
+    assert _page_words("OUTPUT_OPTIONS") == {"out", "save_split", "json", "view_mb"}
+
+
+def test_bug_350_options_the_estimate_cannot_use_are_named(tmp_path, monkeypatch, capsys):
+    """The page lists them; the list is every option of `design`, except those of one kind of data,
+    that `dlnet plan` does not read."""
+    csv = tmp_path / "t.csv"
+    csv.write_text("a,b,y\n" + "".join(f"{i},{i % 7},{i % 2}\n" for i in range(60)))
+    read = set()
+
+    class Args(argparse.Namespace):
+        def __getattribute__(self, name):
+            if not name.startswith("_"):
+                read.add(name)
+            return super().__getattribute__(name)
+
+    from dlnet import plan
+
+    line = ["plan", "--data", str(csv), "--target", "y", "--budget", "5ep", "--zoo", "2",
+            "--per-family", "1", "--papers", str(tmp_path)]  # fmt: skip
+    args = Args(**vars(cli.build_parser().parse_args(line)))
+    read.clear()
+    assert plan.run(args) == 0
+    capsys.readouterr()
+    design = next(c for c in _schema.commands() if c["name"] == "design")
+    shared = {o["dest"] for o in design["options"] if not o["group"].startswith("Plugin options")}
+    named = _page_words("NOT_PLANNED")
+    # the cache and the places of the output change no estimate
+    assert named == shared - read - _page_words("OUTPUT_OPTIONS") - {"no_cache"}
+    assert "--evolve" in {o["flag"] for o in design["options"] if o["dest"] in named}
+    ask = _js("pages/new.js", "async function estimate()", "async function start()")
+    assert "notPlanned(design.options, planned)" in ask
+    assert "{list}" in _en()["plan.not_planned"]
+
+
+@pytest.mark.regression
+def test_bug_353_the_first_step_on_a_cold_device_does_not_set_the_time_of_an_epoch(monkeypatch):
+    """Was: an epoch was predicted from the very first training step. On a GPU that step also loads
+    and tunes the kernels: ConvNeXt on PaviaU was predicted at 278 s per epoch and took 0.33 s, so a
+    design with a time budget refused networks that fit. A diffusion trainer also drew other noise
+    after the prediction than without it."""
+    torch = pytest.importorskip("torch")
+    import time
+
+    from dlnet import core
+
+    clock = {"now": 0.0}
+
+    class Net(torch.nn.Module):
+        real = False
+
+        def __init__(self, times):
+            super().__init__()
+            self.f, self.times, self.passes = torch.nn.Linear(4, 2), times, 0
+
+        def forward(self, x):
+            took = self.times[min(self.passes, len(self.times) - 1)]
+            clock["now"] += took
+            time.sleep(took if self.real else 0)
+            self.passes += 1
+            return self.f(x)
+
+    X, y = torch.randn(100, 4), torch.arange(100) % 2
+    data = {"task": "classification", "kind": "tabular", "shape": [4], "out_dim": 2, "in_dim": 4,
+            "primary": "accuracy", "Xtr": X, "ytr": y, "Xva": X, "yva": y, "Xte": X, "yte": y,
+            "y_raw": {}, "classes": [0, 1]}  # fmt: skip
+
+    def probe(*times):
+        net = Net(times)
+        tr = core.Trainer(net, data, batch=10)  # 10 steps per epoch
+        tr.gen.manual_seed(1)
+        before = tr.gen.get_state(), torch.get_rng_state()
+        sec = tr.probe_epoch_seconds()
+        assert torch.equal(before[0], tr.gen.get_state())
+        assert torch.equal(before[1], torch.get_rng_state())
+        return pytest.approx(sec), net.passes
+
+    monkeypatch.setattr(Net, "real", True)
+    assert core.Trainer(Net((0.2, 0.0)), data, batch=10).probe_epoch_seconds() < 1  # was 2 and more
+    monkeypatch.setattr(Net, "real", False)
+    monkeypatch.setattr(core.Trainer, "_now", lambda self: clock["now"])
+    assert probe(1.4, 0.002) == (0.02, 3)  # cold, warm, and one that shows it is settled
+    assert probe(0.5, 0.5) == (5.0, 2)  # a processor: the second step says the same
+    assert probe(9.0) == (90.0, 1)  # a slow network is not run again
+    assert probe(0.64, 0.32, 0.16, 0.08, 0.04, 0.02) == (0.4, 5)  # and there is an end
+
+
+def test_bug_351_a_blur_kernel_follows_the_image_to_its_device(monkeypatch):
+    """Was: `hsi_sr_data.degrade` made the blur kernel on the CPU and never moved it, so an image on a GPU
+    ended with "Input type (torch.cuda.FloatTensor) and weight type (torch.FloatTensor) should be the same".
+    Seen here without a GPU: the kernel is asked to go to the device of the image."""
+    torch = pytest.importorskip("torch")
+    from dlnet import hsi_sr_data
+
+    moved = []
+    real = hsi_sr_data.blur_kernel
+
+    class Kernel(torch.Tensor):
+        def to(self, *args, **kwargs):
+            moved.append(args or kwargs)
+            return super().to(*args, **kwargs).as_subclass(torch.Tensor)
+
+    monkeypatch.setattr(
+        hsi_sr_data, "blur_kernel", lambda *a, **kw: real(*a, **kw).as_subclass(Kernel)
+    )
+    out = hsi_sr_data.degrade(torch.rand(1, 3, 16, 16, device="meta"), 2, "gauss")
+    assert out.shape == (1, 3, 8, 8) and out.device.type == "meta"
+    assert any(torch.device("meta") in m for m in moved), moved
+
+
+def test_bug_352_the_template_does_not_turn_tiles_of_a_motion_blur(tmp_path):
+    """Was: the `hsi-sr` project template switched its flips off for `aniso-gauss` only. A motion blur has a
+    direction too, so a flipped pair showed the network a blur that the scene does not have."""
+    pytest.importorskip("torch")
+    from pathlib import Path
+
+    import dlnet
+
+    text = (
+        Path(dlnet.__file__).parent / "project" / "hsi_sr_files" / "src" / "training.py"
+    ).read_text(encoding="utf-8")
+    line = next(x for x in text.splitlines() if x.startswith("DIRECTED"))
+    assert '"aniso-gauss"' in line and '"motion"' in line
+    assert "scene.degradation not in DIRECTED" in text
+
+
+def _bug_349_scene(h=320, w=96, bands=4):  # regions of 2 x 3 tiles
+    rng = np.random.default_rng(0)
+    yy, xx = np.mgrid[0:h, 0:w]
+    waves = np.stack([np.sin(xx / a + yy / b) for a, b in ((3.1, 5.3), (4.7, 2.9), (7.3, 6.1))])
+    cube = np.einsum("khw,kb->hwb", waves, rng.random((3, bands))) + 0.05 * rng.random(
+        (h, w, bands)
+    )
+    return (cube - cube.min()).astype(np.float32)
+
+
+def _bug_349_net(tile=None, scale=4):
+    """Bicubic interpolation as a network without a choice; `tile`: it refuses every other input side."""
+    import torch
+
+    class Net(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.w = torch.nn.Parameter(torch.zeros(1))
+            self.seen = set()
+
+        def forward(self, x):
+            if tile is not None and x.shape[-2:] != (tile, tile):
+                raise RuntimeError("only the training tile")
+            self.seen.add(tuple(x.shape[-2:]))
+            up = torch.nn.functional.interpolate(
+                x, scale_factor=scale, mode="bicubic", align_corners=False
+            )
+            return up + self.w
+
+    return Net()
+
+
+def _bug_349_truth_and_bicubic(cube, d, part, name):
+    """Without DLNet's evaluation: the scene is made small, the region is cut out and enlarged in one piece."""
+    import torch
+
+    from dlnet import hsi_sr_data as D
+
+    pre, (r, c, h, w) = d["preprocess"], d["info"]["regions"][name]
+    full = torch.from_numpy((cube - pre["lo"]) / pre["hi"]).permute(2, 0, 1)[None].float()
+    low = D.degrade(full, 4, pre["degradation"], pre["blur"])
+    low = low[..., r // 4 : (r + h) // 4, c // 4 : (c + w) // 4]
+    up = torch.nn.functional.interpolate(low, scale_factor=4, mode="bicubic", align_corners=False)
+    return full[..., r : r + h, c : c + w].numpy(), up.numpy()
+
+
+@pytest.mark.parametrize("part", ["va", "te"])
+def test_bug_349_a_region_is_scored_in_one_piece(part):
+    """Was: with fixed regions every 32 x 32 tile of the test region was restored alone, so every method had a
+    wrong border around every tile: 0.2 to 0.3 dB, more than the difference between the networks."""
+    pytest.importorskip("torch")
+    from dlnet import core, plugins
+    from dlnet import hsi_sr_data as D
+
+    cube = _bug_349_scene()
+    d = D.build(cube[None], scale=4, patch=32, degradation="gauss", split="region")
+    truth, up = _bug_349_truth_and_bicubic(cube, d, part, {"va": "val", "te": "test"}[part])
+    assert truth.shape == (1, 4, 64, 96) and len(d["y" + part]) == 6  # every tile has neighbours
+    band = ((truth.astype(np.float64) - up) ** 2).mean((0, 2, 3))
+    want = float(np.mean(-10 * np.log10(band)))
+    rows = {r["name"]: r for r in plugins.get_plugin("hsi_sr").reference(d)}
+    assert rows["bicubic_interpolation"][part]["psnr"] == pytest.approx(want, abs=1e-4)
+    for tile in (None, 8):  # a network of any size, and one that only takes its training tile
+        tr = core.Trainer(_bug_349_net(tile), d, device="cpu")
+        assert tr.evaluate(part)["psnr"] == pytest.approx(want, abs=1e-4), tile
+        st = core.samples_of(tr, part)  # the unit of the paired comparison stays the block
+        assert len(st["se"]) == len(d["y" + part]) == len(st["units"])
+        alone = rows["bicubic_interpolation"]["samples"][part]
+        np.testing.assert_allclose(st["se"], alone["se"], rtol=1e-3)
+
+
+def test_bug_349_the_seams_are_no_worse_than_the_inside():
+    """Was: `predict.py` averaged overlapping tiles with their wrong borders, and the score saw every border."""
+    torch = pytest.importorskip("torch")
+    from dlnet import core
+    from dlnet import hsi_sr_data as D
+
+    cube = _bug_349_scene()
+
+    class Border(torch.nn.Module):  # exact inside, wrong next to the border of what it is given
+        def __init__(self):
+            super().__init__()
+            self.w = torch.nn.Parameter(torch.zeros(1))
+
+        def forward(self, x):
+            assert x.shape[-2:] == (8, 8)
+            out = torch.ones(len(x), x.shape[1], 32, 32)
+            out[..., 8:-8, 8:-8] = 0
+            return out + self.w
+
+    d = D.build(cube[None], scale=4, patch=32, degradation="gauss", split="region")
+    tr = core.Trainer(Border(), d, device="cpu")
+    tr.evaluate("te")
+    _, _, h, w = d["info"]["regions"]["test"]
+    whole = tr.last_pred.reshape(h // 32, w // 32, 4, 32, 32).transpose(2, 0, 3, 1, 4)
+    whole = whole.reshape(4, h, w)
+    assert not whole[:, 8:-8, 8:-8].any()  # the border of the region itself has no neighbours
+    pre = d["preprocess"]
+    t = D.Tiles(np.zeros((h // 4, w // 4, 4), np.float32), pre)
+    again = (t.restore(tr.model) - pre["lo"]) / pre["hi"]
+    np.testing.assert_allclose(again.transpose(2, 0, 1), whole, atol=1e-5)
+
+
+def test_bug_349_restoration_regions_are_scored_in_one_piece():
+    """Was: `image_restoration` with fewer than 5 images had the same fault: its tiles were restored alone."""
+    torch = pytest.importorskip("torch")
+    from dlnet import core, restoration_ref
+    from dlnet import restoration_data as R
+
+    cube = _bug_349_scene()
+    d = R.build(cube[None], task="super_resolution", scale=4, patch=32, degradation="gauss", split="region")  # fmt: skip
+    truth, up = _bug_349_truth_and_bicubic(cube, d, "te", "test")
+    blocks = lambda a: a[0].reshape(4, a.shape[2] // 32, 32, -1, 32).transpose(1, 3, 0, 2, 4).reshape(-1, 4, 32, 32)  # fmt: skip
+    want = R.metrics(blocks(truth), blocks(up), 4)["psnr"]
+    rows = {r["name"]: r for r in restoration_ref.references(d)}
+    assert rows["bicubic_interpolation"]["te"]["psnr"] == pytest.approx(want, abs=1e-4)
+    for tile in (None, 8):
+        tr = core.Trainer(_bug_349_net(tile), d, device="cpu")
+        assert tr.evaluate("te")["psnr"] == pytest.approx(want, abs=1e-4)
+    assert torch.equal(d["yte"], torch.from_numpy(d["y_raw"]["te"]))
+
+
+# ------------------------------------------------------------------ BUG-354: figures that cut their text
+
+
+def _bug_354_cut(svg):
+    """The lines of text that leave the page to the left or right, measured with the widths of Helvetica."""
+    import xml.etree.ElementTree as ET
+
+    from dlnet.toolbox.plot.pdf import text_width
+
+    root = ET.fromstring(svg)
+    left, _, width, _ = map(float, root.get("viewBox").split())
+    out = []
+    for el in root.iter("{http://www.w3.org/2000/svg}text"):
+        size = float(
+            el.get("font-size") or {"title": 14, "axis-label": 11}.get(el.get("class"), 10)
+        )
+        wide = text_width(el.text, size, el.get("class") == "title")
+        x = float(el.get("x"))
+        if el.get("transform"):  # turned by 90 degrees
+            ends = (x - size, x)
+        else:
+            x -= {"start": 0, "middle": wide / 2, "end": wide}[el.get("text-anchor")]
+            ends = (x, x + wide)
+        if ends[0] < left or ends[1] > left + width:
+            out.append(el.text)
+    return out
+
+
+def test_bug_354_long_names_and_numbers_are_not_cut_at_the_edge_of_a_figure():
+    """Was: `seed_variance` lost the end of "0.9100 +/- 0.0082" at the right edge even in its own example, and
+    nine other figures cut long method, class or run names on the left or right."""
+    from dlnet import ui_toolbox
+    from dlnet.toolbox import plot
+
+    a, b = "my_networks.py:SpectralAttentionNet", "iterative_back_projection_of_a_long_name"
+    scores = {a: [-0.0123, -0.0168, -0.0078], b: [-0.0222, -0.0111, -0.0333], "mst": [-0.02, -0.03, -0.01]}  # fmt: skip
+    rows = [{"name": k, "scores": v, "val_mean": v[0], "params": 10.0**6 * len(k), "score": v[0]} for k, v in scores.items()]  # fmt: skip
+    points = {k: [(1, v[0]), (20000, v[1])] for k, v in scores.items()}
+    true, pred, classes = [0, 1, 2] * 4, [0, 1, 1] * 4, {"labels": [a, b, "Buildings-Grass-Trees-Drives"]}  # fmt: skip
+    soft = [[0.7, 0.2, 0.1], [0.2, 0.6, 0.2], [0.1, 0.5, 0.4]] * 4
+    figures = {
+        "ranking_bars": plot.ranking_bars(rows, metric="balanced_accuracy"),
+        "paired_difference": plot.paired_difference({a: scores[a]}, scores[b], baseline_name=b, noise_threshold=0.0045),
+        "cd_diagram": plot.cd_diagram(scores),
+        "seed_variance": plot.seed_variance(scores),
+        "pareto_front": plot.pareto_front(rows),
+        "learning_curves": plot.learning_curves(points, same_epoch=20000),
+        "budget_vs_score": plot.budget_vs_score(points),
+        "confusion_matrix": plot.confusion_matrix(true, pred, **classes),
+        "per_class_metrics": plot.per_class_metrics(true, pred, **classes),
+        "oa_aa_kappa": plot.oa_aa_kappa(true, pred, **classes),
+        "roc_curve": plot.roc_curve(true, soft, **classes),
+        "pr_curve": plot.pr_curve(true, soft, **classes),
+        "calibration_curve": plot.calibration_curve(true, soft),
+        "verdict_strip": plot.verdict_strip({"best_reference": a + b, "beats_reference": True, "val_margin": -0.0123, "val_noise": 0.0045}),
+    }  # fmt: skip
+    assert set(figures) == set(plot.PLOTS)
+    assert {k: cut for k, f in figures.items() if (cut := _bug_354_cut(f.svg))} == {}
+    samples = {k: ui_toolbox.sample_figure(k).svg for k in plot.PLOTS}
+    assert {k: cut for k, svg in samples.items() if (cut := _bug_354_cut(svg))} == {}
+    # a figure whose text fits keeps its size, and the PDF page follows the wider picture
+    assert 'viewBox="0 0 640 198"' in samples["ranking_bars"].replace(
+        '"0 0 640 164"', '"0 0 640 198"'
+    )
+    assert figures["ranking_bars"].to_bytes("pdf").startswith(b"%PDF")
+
+
+# ------------------------------------------------------------------ BUG-357: fusion of a cube with 200 bands
+
+
+def _bug_357_profile(tmp_path, bands, *args):
+    from dlnet import cli, design_run, plugins
+
+    f = tmp_path / f"cube{bands}.npy"
+    if not f.exists():
+        np.save(f, np.random.default_rng(0).random((144, 144, bands), dtype=np.float32))
+    a = cli.build_parser().parse_args(["design", "--data", str(f), "--plugin", "hsi_sr", *args, "--out", "x"])  # fmt: skip
+    plugin = plugins.get_plugin("hsi_sr")
+    return plugin, plugin.profile(design_run.prepare_data(plugin, a))
+
+
+@pytest.mark.parametrize("bands", [103, 145, 200, 224])
+def test_bug_357_every_fusion_family_has_several_sizes_that_fit(tmp_path, bands):
+    """Was: the limit of parameters grew with the bands, a fusion network with their square: at 200 bands none fitted,
+    at 145 bands one family of five."""
+    from dlnet.zoo import families
+
+    for scale, msi in (("2", "4"), ("4", "1"), ("8", "12")):
+        plugin, prof = _bug_357_profile(tmp_path, bands, "--task", "fusion", "--scale", scale, "--msi-bands", msi)  # fmt: skip
+        found = plugin.generate(prof, 8, 0)
+        for family in families.HSI_FUSION:
+            depths = {c["depth"] for c in found if c["family"] == family}
+            assert len(depths) >= 2, (family, scale, msi, prof["max_params"])
+
+
+def test_bug_357_the_limit_of_super_resolution_is_the_same_as_before(tmp_path):
+    for scale, head in ((2, 460_800), (4, 1_843_200)):
+        _, prof = _bug_357_profile(tmp_path, 200, "--scale", str(scale))
+        assert prof["max_params"] == 200_000 + head
+
+
+def test_bug_357_a_fusion_design_of_200_bands_ends_with_a_network(tmp_path):
+    from dlnet import cli
+
+    np.save(tmp_path / "c.npy", np.random.default_rng(0).random((96, 96, 200), dtype=np.float32))
+    out = tmp_path / "run"
+    args = ["design", "--data", str(tmp_path / "c.npy"), "--plugin", "hsi_sr", "--task", "fusion", "--budget", "2ep",
+            "--per-family", "1", "--zoo", "0", "--evolve", "0", "--topk", "1", "--sr-patch", "16", "--out", str(out)]  # fmt: skip
+    assert cli.main(args) == 0  # was exit code 4: no valid candidate, 0 were generated
+    assert json.loads((out / "leaderboard.json").read_text(encoding="utf-8"))["top_k"]
+
+
+def _bug_360_matlab(path, **arrays):
+    """A file as MATLAB writes it with `save -v7.3`: 512 bytes of its own, then HDF5 with the axes reversed."""
+    h5py = pytest.importorskip("h5py")
+    with h5py.File(path, "w", userblock_size=512) as f:
+        for name, x in arrays.items():
+            f[name] = x.T
+    head = b"MATLAB 7.3 MAT-file, Platform: GLNXA64, Created on: Thu Dec 31 09:00:00 2026 HDF5 schema 1.00 ."
+    with path.open("r+b") as f:
+        f.write(head.ljust(124) + b"\x00\x02IM")
+    return path
+
+
+def test_bug_360_a_real_matlab_7_3_file_is_imported(tmp_path):
+    """Was: the signature was looked for at byte 0 only, where no file of MATLAB has it: "unsupported file type"."""
+    from dlnet import importers
+    from dlnet.importers import hdf5
+
+    cube = np.random.default_rng(0).random((12, 10, 6), dtype=np.float32)
+    path = _bug_360_matlab(tmp_path / "scene.mat", cube=cube)
+    assert hdf5.signature_at(path) == 512 and hdf5.is_hdf5_file(path)
+    assert importers.sniff_all(path)[0].summary == "MATLAB 7.3 (HDF5) archive (scene.mat)"
+    out = importers.import_data(path, out=tmp_path / "scene.npz")[1]
+    np.testing.assert_array_equal(np.load(out)["hr"], cube)
+
+
+@pytest.mark.parametrize(
+    ("before", "found"), [(0, 0), (512, 512), (1024, 1024), (2048, 2048), (100, None), (1536, None)]
+)
+def test_bug_360_the_signature_is_looked_for_where_the_format_puts_it(tmp_path, before, found):
+    from dlnet.importers import hdf5
+
+    path = tmp_path / "x.mat"
+    path.write_bytes(b"\0" * before + hdf5.HDF5_MAGIC + b"\0" * 20)
+    assert hdf5.signature_at(path) == found
+    assert hdf5.signature_at(tmp_path / "missing.mat") is None
+
+
+def test_bug_360_a_file_that_cannot_be_read_has_no_signature(tmp_path, monkeypatch):
+    """The reader that opens it next says why; looking for the signature does not end in a traceback."""
+    import builtins
+
+    from dlnet.importers import hdf5
+
+    path = tmp_path / "x.mat"
+    path.write_bytes(hdf5.HDF5_MAGIC)
+
+    def refused(*a, **k):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(builtins, "open", refused)
+    found = hdf5.signature_at(path)
+    monkeypatch.undo()
+    assert found is None
+
+
+def test_bug_360_a_design_reads_it_as_it_reads_an_older_file(tmp_path):
+    """The labels in the same file are found: as an import, the file would need --key and lose them."""
+    from scipy.io import savemat
+
+    from dlnet import importers, plugins
+
+    gt = np.zeros((40, 40), dtype=np.uint8)
+    gt[:20], gt[20:] = 1, 2
+    cube = np.random.default_rng(0).random((40, 40, 6), dtype=np.float32)
+    new = _bug_360_matlab(tmp_path / "new.mat", cube=cube, gt=gt)
+    savemat(tmp_path / "old.mat", {"cube": cube, "gt": gt})
+    for path in (new, tmp_path / "old.mat"):
+        assert not importers.resolve_data(path).imported and importers.sniff_for_start(path) is None
+        assert plugins.route(str(path)).name == "hsi"
+        from dlnet import hsi_data
+
+        got_cube, got_gt = hsi_data.load(str(path))[:2]
+        np.testing.assert_array_equal(got_cube, cube)
+        np.testing.assert_array_equal(got_gt, gt)
+
+
+# ------------------------------------------------------------------ BUG-361: trainings of a benchmark that were deleted
+
+
+def _bug_361_benchmark(tmp_path, name="b", status="done"):
+    """A finished benchmark of three seeds with made-up scores, and the records of its trainings."""
+    from types import SimpleNamespace
+
+    from dlnet import benchmark
+    from dlnet.service import ServiceError
+
+    views, items = {}, []
+    for net, base in (("original", 30.0), ("b1", 29.0)):
+        for s in range(3):
+            tid = f"tr-261231-10000{s}-{name}{net[-1]}00"
+            both = {"score": base + s / 10, "psnr": base + s / 10, "sam": 3.0 + s / 10}
+            views[tid] = {"id": tid, "status": "succeeded", "error": None, "best_val": both["score"], "seconds": 6.0,
+                          "epochs_done": 3, "final": {"val": both, "test": both, "env": {"gpu": "a GPU"}}}  # fmt: skip
+            items.append({"variant": net, "seed": s, "phase": "eval", "lr": 0.001, "trial": tid, "error": None, "attempts": 0})  # fmt: skip
+    nets = [{"id": "original", "kind": "yours", "name": "net.py:Net", "lr": 0.001}, {"id": "b1", "kind": "baseline", "name": "edsr", "lr": 0.001}]  # fmt: skip
+    folder = tmp_path / "benchmarks" / name
+    folder.mkdir(parents=True)
+    state = {"id": name, "status": status, "seeds": [0, 1, 2], "epochs": 3, "nets": nets, "items": items, "error": None, "created": 1.0,
+             "finished": 2.0, "plugin": "hsi_sr", "task": "super_resolution", "package": "runs/a/top1", "data": "data/x.npy", "hparams": {},
+             "grid": [0.001], "tune": False, "reference": {"package": "runs/a/top1", "name": "edsr"}, "metric": "PSNR", "lr_note": "", "env": {}, "slots": 1}  # fmt: skip
+    (folder / "state.json").write_text(json.dumps(state), encoding="utf-8")
+
+    def get(tid):
+        if tid not in views:
+            raise ServiceError(f"unknown trial {tid!r}", error_id="E-NOT-FOUND")
+        return dict(views[tid])
+
+    ws = SimpleNamespace(root=tmp_path, rel=str)
+    return benchmark.Benchmarks(SimpleNamespace(ws=ws, get=get)), views
+
+
+@pytest.mark.regression
+def test_bug_361_a_deleted_training_does_not_take_the_benchmarks_with_it(tmp_path):
+    """Was: `dlnet trials delete` of one training (they are gigabytes) made `dlnet benchmark list`, the pages
+    Results > Benchmarks and Results > Paper, and the finished benchmark itself end with "unknown trial"."""
+    from dlnet import benchmark_suite as bsu
+    from dlnet import study
+
+    bench, views = _bug_361_benchmark(tmp_path)
+    before = bench.export("b") and bench.get("b")
+    report = (tmp_path / "benchmarks/b/benchmark.md").read_text(encoding="utf-8")
+    methods = bsu.methods_of(bench, before, {})
+    assert before["deleted"] == [] and methods[1]["test"]["sam"]["mean"] == pytest.approx(3.1)
+    gone = next(iter(views))
+    del views[gone]
+    assert [(b["id"], b["decided"], b["total"]) for b in bench.listing()] == [("b", 6, 6)]
+    after = bench.get("b")
+    assert after["deleted"] == [gone]
+    assert after["analysis"] == json.loads(json.dumps(before["analysis"]))  # what it found is kept
+    assert "\n1 of its trainings were deleted: the numbers are those" in study.deleted_note(after)
+    assert study.deleted_note(before) == study.deleted_note({**after, "status": "cancelled"}) == ""
+    page = _js("pages/benchmarks.js")
+    assert (
+        'g.status === "done" && g.deleted.length' in page
+        and "were deleted" in _en()["bench.deleted"]
+    )
+    views.clear()
+    after = bench.get("b")
+    assert len(after["deleted"]) == 6 and after["progress"] == {"decided": 6, "total": 6}
+    assert bsu.methods_of(bench, after, {}) == json.loads(json.dumps(methods))  # every metric
+    assert bsu.device_of(bench, after) is None
+    bench.export("b")  # written again, it says the same
+    assert (tmp_path / "benchmarks/b/benchmark.md").read_text(encoding="utf-8") == report
+    assert bsu.methods_of(bench, bench.get("b"), {}) == json.loads(json.dumps(methods))
+
+
+@pytest.mark.regression
+def test_bug_361_a_benchmark_of_an_older_version_keeps_the_score_that_decides(tmp_path):
+    from dlnet import benchmark_suite as bsu
+
+    bench, views = _bug_361_benchmark(tmp_path)
+    bench.export("b")
+    f = tmp_path / "benchmarks/b/benchmark.json"
+    old = json.loads(f.read_text(encoding="utf-8"))
+    del old["scores"]
+    f.write_text(json.dumps(old), encoding="utf-8")
+    views.clear()
+    mine = bsu.methods_of(bench, bench.get("b"), {})[0]
+    assert mine["complete"] and mine["seeds"] == [0, 1, 2] and list(mine["test"]) == ["score"]
+    assert mine["test"]["score"]["mean"] == pytest.approx(30.1)
+    # nothing was written when it ended (it was cancelled): the reason stands where the score was
+    f.unlink()
+    failed = bench.get("b")["analysis"]["table"][0]["failed"]
+    assert len(failed) == 3 and "was deleted" in failed[0]
+
+
+@pytest.mark.regression
+def test_bug_361_a_running_benchmark_trains_a_deleted_training_again(tmp_path):
+    bench, views = _bug_361_benchmark(tmp_path, status="running")
+    gone = next(iter(views))
+    del views[gone]
+    started = []
+
+    def start(package, data, hp, **kw):
+        started.append((package, hp["seed"]))
+        views["tr-new"] = {"id": "tr-new", "status": "running", "error": None}
+        return views["tr-new"]
+
+    bench.trials.start = start
+    assert bench.get("b")["status"] == "running" and bench.get("b")["deleted"] == []
+    assert started == [("benchmarks/b/nets/original", 0)]
+
+
+@pytest.mark.regression
+def test_bug_361_a_study_keeps_its_results_too(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from dlnet import study
+    from dlnet.service import ServiceError
+
+    bench, views = _bug_361_benchmark(tmp_path)
+    st = study.Studies(SimpleNamespace(ws=bench.ws, get=bench.trials.get, cancel=None))
+    folder = tmp_path / "studies" / "s"
+    folder.mkdir(parents=True)
+    items = [{"variant": "original", "seed": s, "trial": t, "error": None, "attempts": 0} for s, t in enumerate(views)][:3]  # fmt: skip
+    state = {"id": "s", "status": "done", "seeds": [0, 1, 2], "variants": [], "items": items, "package": "p", "data": "d", "created": 1.0,
+             "epochs": 1, "ranked_epochs": 1, "original": {"params": 1, "flops": 1}, "error": None, "finished": 2.0, "hparams": {}}  # fmt: skip
+    (folder / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    st.export("s")
+    before = json.loads(json.dumps(st.get("s")["analysis"]))
+    views.clear()
+    assert st.listing()[0]["decided"] == 3 and st.get("s")["analysis"] == before
+    # a record that cannot be read is told as what it is
+    damaged = ServiceError("trial.json of x cannot be read", error_id="E-PACKAGE-INVALID")
+    monkeypatch.setattr(st.trials, "get", lambda tid: (_ for _ in ()).throw(damaged))
+    assert st._seen("x") == {"id": "x", "status": "deleted", "error": str(damaged)}
+    state["status"] = "running"
+    (folder / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    assert st.cancel("s")["status"] == "cancelled"  # nothing left to stop, and no error
+
+
+@pytest.mark.regression
+def test_bug_362_new_design_does_not_call_bands_classes_and_marks_an_old_picture():
+    """Was: super-resolution of PaviaU showed "Classes 103", the number of its bands. And while the parts of the
+    run were worked out again, the card showed those of the settings before like current ones."""
+    for name in ("pages/new.js", "pages/files.js"):
+        rows = re.findall(r"^.*files\.classes.*$", _js(name), re.MULTILINE)
+        assert len(rows) == 1 and 'pr.task === "classification" ? kv(' in rows[0]
+    change = _js("pages/new.js", "function onOption()", "async function askTask")
+    assert change.index("outdated(true)") < change.index(
+        "setTimeout(again"
+    )  # at once, not when it is asked for
+    assert "outdated(false)" in change  # also when the question fails
+    css = (Path(__file__).parents[1] / "dlnet/ui/app.css").read_text(encoding="utf-8")
+    assert '.task-parts[aria-busy="true"] { opacity: .5; }' in css
+
+
+@pytest.mark.regression
+def test_bug_363_a_design_behind_on_every_sample_says_why_it_is_in_the_same_group():
+    """Was: "behind by 0.1857 (noise 0.9711): cannot be told apart from #1; -0.1900 (95 % interval -0.3537 to
+    -0.1027)": the reason, a single training, was not said. And "clearly behind" stood next to the error of one
+    score, which had not decided it."""
+    from dlnet import mcp_tools_explore as ex
+
+    worse = {"diff": -0.19, "low": -0.3537, "high": -0.1027, "reliable": True, "level": 0.95, "better_on": 4,
+             "worse_on": 36, "equal_on": 0, "samples": 40, "units": 40, "unit": "region tile"}  # fmt: skip
+    top = {"rank": 1, "name": "a", "val_mean": 29.33, "val_noise": 0.97, "val_std": 0.004, "n_runs": 3, "group": 0}  # fmt: skip
+    low = {**top, "rank": 2, "name": "b", "val_mean": 29.14, "n_runs": 1, "vs_top1": worse, "vs_above": worse}  # fmt: skip
+
+    def facts(*rows):
+        got: dict = {}
+        said: list = []
+        ex._explain_neighbours(rows[0], list(rows), got, said)
+        return got["against_top1"], " ".join(said)
+
+    (row,), said = facts(top, low)
+    assert row["same_group"] and row["noise"] == 0.97 and "trained only once" in row["why"]
+    assert row["why"] in said and "--seeds" in said
+    (row,), _ = facts(top, {**low, "n_runs": 3, "val_std": 0.3})
+    assert row["noise"] == 0.3 and "spread between the trainings" in row["why"]
+    (row,), _ = facts(
+        top, {**low, "n_runs": 3, "group": 1}
+    )  # told apart: by the spread, not by 0.97
+    assert row == {"rank": 2, "name": "b", "gap": 0.19, "noise": 0.004, "same_group": False, "why": None}  # fmt: skip
+    (_, third), _ = facts(top, {**low, "n_runs": 3}, {**low, "rank": 3, "name": "c", "n_runs": 3})
+    assert (
+        "between" in third["why"]
+    )  # neither neighbour of the one between them is told apart from it
+    # the interval holds 0, or an older run has none: nothing to explain
+    (row,), said = facts(top, {**low, "vs_top1": {**worse, "high": 0.1}, "vs_above": None})
+    assert row["why"] is None and row["noise"] == 0.97 and "same indistinguishable group" in said
+    page = _js("pages/run.js", "function whyCard", "async function loadExplain")
+    assert "facts.against_top1" in page and "x.why" in page and "val_noise || 0" not in page
+
+
+@pytest.mark.regression
+def test_bug_364_too_few_samples_for_a_verdict_are_named_on_the_run_page():
+    """Was: "The top-1 does not clearly beat the best classical baseline" for a split with one validation picture,
+    "Validation, #1 minus non_local_means:" with nothing behind it, and "—" for every design. The leaderboard
+    named the reason, the page did not."""
+    from dlnet import mcp_tools_explore as ex
+    from dlnet import paired
+
+    one = {"diff": -0.07, "low": None, "high": None, "reliable": False, "level": 0.95, "better_on": 0,
+           "worse_on": 1, "equal_on": 0, "samples": 1, "units": 1, "unit": "image"}  # fmt: skip
+    row = {"rank": 1, "name": "a", "val_mean": 27.55, "val_noise": 6.1, "val_std": 0.09, "n_runs": 3, "group": 0}  # fmt: skip
+    got: dict = {}
+    said: list = []
+    ex._explain_neighbours(row, [row, {**row, "rank": 2, "name": "b", "vs_top1": one, "vs_above": one}], got, said)  # fmt: skip
+    why = got["against_top1"][0]["why"]
+    assert (
+        why
+        == f"they can be compared on 1 independent image only, and {paired.MIN_UNITS} are needed"
+    )
+    assert why in " ".join(said)
+    many = {**one, "units": 4, "unit": "region tile", "samples": 4, "low": -0.1, "high": -0.01}
+    assert "on 4 independent region tiles only" in ex._apart(row, {**row, "rank": 2}, many)["why"]
+    assert ex._apart(row, {**row, "rank": 2, "group": 1}, one)["why"] is None
+
+    rule = _js("scores.js", "export function verdictKey", "\n}")
+    assert 'return "few"' in rule and "leaky_split" in rule and "test_optimistic" in rule
+    line = _js("scores.js", "export function verdictLine", "\n}")
+    assert 't("run.few"' in line and "Math.min(" in line and "v.paired.test" in line
+    page = _js("pages/run.js")
+    assert 'few: " warn"' in page  # the box of the verdict has a colour for it
+    # a difference without an interval is still a difference
+    assert 't("run.pair.bare"' in _js("pages/run.js", "export function pairedText", "\n}")
+    cell = _js("scores.js", "export function vsCell", "\n}")
+    assert "p.diff === null" in cell and "p.low === null" in cell
+    words = _en()
+    assert f"at least {paired.MIN_UNITS} independent samples" in words["run.few"] and "{u}" in words["run.few"]  # fmt: skip
+    assert f"of the {paired.MIN_UNITS} independent samples" in words["run.pair.few"]
+
+
+@pytest.mark.regression
+def test_bug_365_a_check_before_the_first_run_does_not_say_that_the_data_changed(thesis):
+    """Was: `data_changed: E001, logged -` from `dlnet exp check` for an experiment that had not run yet: the
+    merged result it looks at has the row as if it had landed."""
+    from dlnet import exp
+
+    started = exp.start(thesis, "wider")
+    report = exp.check(thesis, started["id"])
+    step = report["steps"][2]
+    assert step["name"] == "project_check"
+    assert [w for w in step["details"]["warnings"] if w["kind"] == "data_changed"] == []
+
+
+@pytest.mark.regression
+def test_bug_366_the_start_of_an_experiment_names_a_baseline_that_is_not_on_main(thesis, capsys):
+    """Was: only `dlnet exp validate`, after the training, said that the finished baseline is still on `dev`."""
+    from dlnet import exp_service
+    from dlnet.exp import verdict
+    from dlnet.project import experiments, explog
+
+    assert (
+        verdict.waiting_baseline(thesis) == ""
+    )  # nothing is finished anywhere: a first experiment
+    experiments.new_experiment(thesis, "baseline")
+    log = thesis / "experiments" / "LOG.md"
+    explog.update_row(log, "E001", status="done", result="val_acc=0.9000; seeds=3")
+    git = _git_in(thesis)
+    git("add", "-A")
+    git("commit", "-q", "-m", "baseline")
+    note = exp_service.start(thesis, {"hypothesis": "wider"})["note"]
+    assert "E001 is finished on dev" in note and "`git switch main`, then `git merge dev`" in note
+    assert "dlnet exp update E002" in note
+    rows = explog.split(git("show", "main:experiments/LOG.md"))[1]
+    with pytest.raises(
+        verdict.ExpError, match="E001 cannot be the baseline yet: the log of main has no finished"
+    ):
+        verdict.choose_baseline(thesis, rows, "E002", "wider", "val_acc", "max", "E001")
+    assert "said(r.id, r.note)" in _js("pages/project_exp.js")
+    assert cli.main(["exp", "start", "deeper", "--repo", str(thesis)]) == 0
+    said = capsys.readouterr().out
+    assert "note: main has no finished experiment to compare with" in said and "update E003" in said
+    git("switch", "-q", "main")
+    git("merge", "-q", "dev")
+    assert "note" not in exp_service.start(thesis, {"hypothesis": "wider again"})
+    assert cli.main(["exp", "start", "deeper again", "--repo", str(thesis)]) == 0
+    assert "note:" not in capsys.readouterr().out

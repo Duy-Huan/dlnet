@@ -4,7 +4,7 @@ Since v2.3, DLNet does not stop at "design and rank on a trial basis on CPU": de
 
 ## Trial: one training run
 
-Each training run is a folder `<workspace>/trials/tr-YYMMDD-HHMMSS-xxxx/`:
+Each training run is a folder `<workspace>/trials/tr-YYMMDD-HHMMSS-xxxx/` (start time and four random digits; an id that is taken is never used twice):
 
 | File | Contents |
 |---|---|

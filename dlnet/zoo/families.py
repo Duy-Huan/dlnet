@@ -14,6 +14,9 @@ The head (global pooling + dropout + linear, or a 1x1 convolution per pixel) is 
 
 from __future__ import annotations
 
+import functools
+import json
+
 import torch
 
 from . import core
@@ -206,6 +209,30 @@ def hsi_sr(cfg, dims):
     )
 
 
+# ---------------------------------------------------------- image restoration (v2.21.0)
+
+RESTORATION = ("dncnn", "drunet", "nafnet", "edsr", "rcan", "swinir")  # images
+RESTORATION_CUBE = (*RESTORATION, "sspsr", "mst", "lowrank")  # more than 4 bands: spectral ones too
+
+
+def restoration(cfg, dims):
+    """Feature extractors on the degraded image; the `srN` head adds its correction to the input (N = 1:
+    denoising and deblurring), so the untrained network returns the degraded image itself. Every family
+    is convolutional or works in windows and pads itself, so it takes images of any size."""
+    f, w, d = cfg["family"], cfg["width"], cfg["depth"]
+    body = {
+        # DnCNN (Zhang et al., IEEE TIP 2017); without batch norm, as DeepInverse trains it
+        "dncnn": lambda: N("dncnn_block", depth=2 * d + 2, nf=w, norm="none"),
+        # DRUNet (Zhang et al., IEEE TPAMI 2021): a 4-scale residual U-Net
+        "drunet": lambda: N("drunet_body", nc0=w, nb=d),
+        # NAFNet (Chen et al., ECCV 2022): a 3-scale U-Net of activation-free blocks
+        "nafnet": lambda: N("nafnet_body", levels=2, blocks=d, middle=d),
+    }
+    if f in body:
+        return S(cba(w, 3, 1, "identity", "none"), body[f]())
+    return hsi_sr(cfg, dims)
+
+
 # ------------------------------------------------- diffusion super-resolution (v2.13.0)
 
 HSI_DIFFUSION = ("sr3_unet", "ddpm_resnet", "dit_sr", "adaln_net")
@@ -368,6 +395,7 @@ DOMAINS = {
     "recsys": (RECSYS, recsys, "ids", "cls"),
     "reconstruction": (RECONSTRUCTION, reconstruction, "map", "dense"),
     "hsi_sr": (HSI_SR, hsi_sr, "map", "sr"),
+    "restoration": (RESTORATION_CUBE, restoration, "map", "sr"),
     "hsi_fusion": (HSI_FUSION, hsi_fusion, "map", "fuse"),
     "hsi_diffusion": (HSI_DIFFUSION, hsi_diffusion, "map", "dense"),
 }
@@ -394,7 +422,15 @@ def complete(cfg: dict, domain: str, dims, out_dim: int, task: str | None = None
 
 
 def count_params(cfg: dict) -> int:
-    """Parameters of the whole model (head included) from the meta device: no memory, no time."""
+    """Parameters of the whole model (head included) from the meta device: no memory. Candidates that
+    differ in the training settings only are one network: it is built once."""
+    keys = ("spec", "input", "head", "out_dim", "task", "dropout")
+    return _count_params(json.dumps({k: cfg[k] for k in keys if k in cfg}))
+
+
+@functools.lru_cache(maxsize=4096)
+def _count_params(network: str) -> int:
+    cfg = json.loads(network)
     try:
         with torch.device("meta"):
             return sum(p.numel() for p in core.build_model(cfg).parameters())

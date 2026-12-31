@@ -204,7 +204,7 @@ def _paper(args) -> int:
 
 
 def _data_options(d) -> None:
-    from .cli_util import env_default
+    from .cli_util import env_default, not_negative
 
     g = d.add_argument_group("Data")
     g.add_argument(
@@ -216,7 +216,8 @@ def _data_options(d) -> None:
         "--plugin", default="auto",
         help="auto | tabular | hsi | image_classification (image) | image_segmentation (segmentation) | "
         "image_reconstruction (autoencoder) | timeseries | graph | recsys | "
-        "hsi_sr (hyperspectral super-resolution)",
+        "hsi_sr (hyperspectral super-resolution) | image_restoration (denoising, deblurring, "
+        "super-resolution of photos, grey images and cubes: needs --task)",
     )  # fmt: skip
     g.add_argument("--cv-splits", type=int, default=0,
                    help="rank finalists on this many different splits (0 = plugin default; 1 = off)")  # fmt: skip
@@ -226,6 +227,9 @@ def _data_options(d) -> None:
     g.add_argument("-o", "--out", default=env_default("DLNET_OUT", "dlnet_out"),
                    help="output folder: leaderboard + one package per baseline (env DLNET_OUT)")  # fmt: skip
     g.add_argument("--no-cache", action="store_true", help="do not reuse finished runs of --out")
+    g.add_argument("--view-mb", type=not_negative, default=env_default("DLNET_VIEW_MB", "25"),
+                   help="[hsi, hsi_sr, image_restoration] MB of pictures of the test region to keep in --out, for "
+                        "the run page; a larger region is cut to its middle; 0 = none (env DLNET_VIEW_MB)")  # fmt: skip
     g.add_argument("--json", action="store_true",
                    help="print the result as JSON on stdout (progress goes to stderr)")  # fmt: skip
 
@@ -409,9 +413,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--version", action="version", version=f"dlnet {__version__}")
     sub = ap.add_subparsers(dest="cmd", metavar="<command>")
-    from . import cli_tools
+    from . import cli_tools, import_cli
 
     cli_tools.add_parsers(sub)
+    import_cli.add_parser(sub)
     sub.add_parser(
         "selfcheck",
         help="verify the installation end to end (about 20 seconds; `doctor` is the richer check)",
@@ -795,6 +800,10 @@ def _dispatch_rest(args) -> int:
         from . import start
 
         return start.run(args)
+    if args.cmd == "import":
+        from . import import_cli
+
+        return import_cli.run(args)
     if args.cmd in ("update", "uninstall"):
         from . import selfmanage_cli
 

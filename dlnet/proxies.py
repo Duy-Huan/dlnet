@@ -37,6 +37,10 @@ from torch import nn
 
 from .core import members
 
+SAMPLES = 64  # training samples per proxy
+PASSES = (
+    5  # work of `score` in training steps on SAMPLES: 1 grad_norm, 1 snip, 2 zico, naswot + synflow
+)
 PROXIES = ("naswot", "synflow", "grad_norm", "snip", "zico", "params")
 
 
@@ -76,7 +80,7 @@ def synflow(model: nn.Module, x_shape: tuple[int, ...]) -> float:
 
 
 def _loss(out, y, task):
-    if task == "super_resolution":
+    if task in ("super_resolution", "restoration"):
         return nn.functional.l1_loss(out, y)
     if task in ("reconstruction", "anomaly"):
         return nn.functional.mse_loss(out, y)
@@ -135,7 +139,7 @@ def grad_norm(model: nn.Module, X, y, task: str) -> float:
     )
 
 
-def score(model: nn.Module, data: dict, n: int = 64, seed: int = 0) -> dict:
+def score(model: nn.Module, data: dict, n: int = SAMPLES, seed: int = 0) -> dict:
     """All proxies for one untrained model on the first n (seeded) training samples."""
     gen = torch.Generator().manual_seed(seed)
     idx = torch.randperm(len(data["Xtr"]), generator=gen)[:n]

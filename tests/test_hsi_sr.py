@@ -135,13 +135,22 @@ def test_tiles_stitch_back_a_whole_cube():
     pre = {"lo": 0.0, "hi": 2.0, "scale": 2, "tile": 4, "bands": 3}
     cube = np.random.default_rng(0).random((10, 7, 3)).astype(np.float32)
     t = hsi_sr_data.Tiles(cube, pre)
-    assert len(t) == len(t.pos) and t[0:2].shape == (2, 3, 4, 4)
-    up = torch.nn.functional.interpolate(t.tiles, scale_factor=2, mode="nearest")
+    assert len(t) == 4 * 3 and t[0:2].shape == (2, 3, 4, 4)
+
+    def nearest(windows):
+        sizes.append(tuple(windows.x.shape[2:]))
+        if len(windows.x) > 1 or free:
+            return torch.nn.functional.interpolate(windows.x, scale_factor=2, mode="nearest")
+        return windows.x  # no upsampling: an output of the wrong size is refused too
+
     want = cube.repeat(2, 0).repeat(2, 1)
-    assert np.allclose(t.stitch(up), want, atol=1e-6)  # overlaps average to the same values
+    for free, side in ((True, (10, 7)), (False, (8, 4))):
+        sizes: list = []
+        assert np.allclose(t.restore(nearest), want, atol=1e-6)
+        assert t.side == side and sizes[0] == (10, 7)
     small = hsi_sr_data.Tiles(cube[:3, :2], pre)  # smaller than a tile: padded, then cropped
-    up = torch.nn.functional.interpolate(small.tiles, scale_factor=2, mode="nearest")
-    assert small.stitch(up).shape == (6, 4, 3)
+    free = True
+    assert np.allclose(small.restore(nearest), want[:6, :4], atol=1e-6) and small.side == (4, 4)
     with pytest.raises(ValueError, match="need a cube"):
         hsi_sr_data.Tiles(cube[..., :2], pre)
 
@@ -237,7 +246,11 @@ def test_plugin_detect_prepare_profile_generate_reference(tmp_path):
     assert plugins.route(str(tmp_path / "s.npz")).name == "hsi_sr"
     d = p.prepare(args(tmp_path / "s.npz"))
     assert d["warnings"] and d["keys"] == {"cube_key": None}
-    assert p.data_config(d) == {"scale": 2, "patch": 16, "degradation": "bicubic", "cube_key": None}
+    cfg = p.data_config(d)
+    assert {k: cfg.pop(k) for k in ("scale", "patch", "degradation", "cube_key")} == {
+        "scale": 2, "patch": 16, "degradation": "bicubic", "cube_key": None}  # fmt: skip
+    assert cfg == {"conditions": d["protocol"], "protocol": {
+        "split": "region", "stride": 8, "place": 0, "keep_invalid": False}}  # fmt: skip
     assert p.zoo_input(d) == ("map", (6, 8, 8), "sr2")
     prof = p.profile(d)
     assert prof["bands"] == 6 and prof["max_params"] > 2e5
@@ -249,7 +262,10 @@ def test_plugin_detect_prepare_profile_generate_reference(tmp_path):
     ) == len(many)
     assert p.build_model(cands[0], 6, 6)(d["Xva"][:2]).shape == (2, 6, 16, 16)
     ref = p.reference(d)
-    assert ref[0]["name"] == "bicubic_interpolation" and "psnr" in ref[0]["te"]
+    assert {r["name"] for r in ref} == {
+        "nearest_interpolation", "bilinear_interpolation", "bicubic_interpolation",
+        "iterative_back_projection"}  # fmt: skip
+    assert "psnr" in ref[0]["te"]
     with pytest.raises(SystemExit, match="hsi_sr: .*multiple"):
         p.prepare(args(tmp_path / "s.npz", sr_patch=15))
     np.savez(tmp_path / "many.npz", hr=np.stack([scene(32, 32, 3, s) for s in range(5)]))

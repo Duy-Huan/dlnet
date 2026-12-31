@@ -323,8 +323,13 @@ def _data_problems(root: Path, wt: Path) -> list[str]:
     return out
 
 
-def _check_step(root: Path, tmp: Path, wt: Path, merge_base: str, head: str) -> dict[str, Any]:
+def _check_step(
+    root: Path, tmp: Path, wt: Path, merge_base: str, head: str, exp_id: str
+) -> dict[str, Any]:
     rep = research_check.check_all(tmp)
+    # the merged result has the row as if it had landed; before the first run it names no data yet
+    no_run = {"kind": "data_changed", "id": exp_id, "logged": explog.EMPTY}
+    warnings = [w for w in rep["warnings"] if w != no_run]
     errors = [f"{e['kind']}: {e.get('path') or e.get('id') or ''}".strip() for e in rep["errors"]]
     problems = list(errors)
     for rel in ("data/manifest.json", "splits"):
@@ -339,9 +344,9 @@ def _check_step(root: Path, tmp: Path, wt: Path, merge_base: str, head: str) -> 
     if problems:
         return _step(3, "failed", f"{len(problems)} problem(s): " + "; ".join(problems[:5]),
                      "fix them (`dlnet project check` shows the same list), commit, validate again",
-                     errors=problems, warnings=rep["warnings"])  # fmt: skip
+                     errors=problems, warnings=warnings)  # fmt: skip
     return _step(3, "ok", "project check passes and the data match data/manifest.json",
-                 errors=[], warnings=rep["warnings"])  # fmt: skip
+                 errors=[], warnings=warnings)  # fmt: skip
 
 
 # ------------------------------------------------------------------------------------ steps 4, 5
@@ -675,7 +680,7 @@ def run_gate(
                     f" [tests ran with {tests['command'][0]} ({tests['python_source']})]"
                 )
             _say(opts, 3, last)
-            steps[2] = _check_step(root, tmp, wt, base_sha, head)
+            steps[2] = _check_step(root, tmp, wt, base_sha, head, exp_id)
     else:
         why = "step 1 failed: there is no merge result to test"
         steps[1], steps[2] = _skipped(2, why), _skipped(3, why)

@@ -316,6 +316,7 @@ class DiffusionTrainer(_core.Trainer):
         self.ema = EMA(model, self.dcfg["ema"])
         self.scale = int(data["scale"])
         self.last_eval_seconds = 0.0
+        self.side = None  # the windows of a region that the network takes (hsi_sr_data.restore)
         if self.dcfg["loss"] == "l2":
             self.loss_fn = nn.MSELoss()
         self.steps = int(self.dcfg["steps"])
@@ -358,61 +359,91 @@ class DiffusionTrainer(_core.Trainer):
         return epoch == epochs or epoch % every == 0
 
     def eval_cost(self, split: str = "va") -> float:
-        """Seconds (or work units) of one evaluation: `steps` forward passes over the split."""
-        n = len(self.data["X" + split])
+        """Seconds (or work units) of one evaluation: `steps` forward passes over the split, or over the
+        windows in which its regions go through the network."""
         if _mode() == "work":
+            n = self._tiles(split)
             return (
                 self.steps * n / (3.0 * max(len(self.data["Xtr"]), 1))
             )  # a forward is ~1/3 of a step
         if not self.last_eval_seconds:
-            self.last_eval_seconds = self._probe_forward() * self.steps * math.ceil(n / EVAL_BATCH)
+            self.last_eval_seconds = self.steps * self._probe_pass(split)
         return self.last_eval_seconds
 
-    def _probe_forward(self) -> float:
-        X = self.split("Xva")
-        idx = torch.arange(min(EVAL_BATCH, len(X)))
-        cond = upsample_condition(self.batch_of(X, idx).float(), self.scale)
-        packed = pack(cond, cond, torch.full((len(idx),), 0.5))
+    def _tiles(self, split: str) -> float:
+        """How many training tiles one evaluation of `split` is worth."""
+        region = self.data.get("whole", {}).get(split)
+        if region is None:
+            return len(self.data["X" + split])
+        if self.side is None:  # the network decides between one piece and windows: ask it once
+            self._probe_pass(split)
+        return region.work(self.side)
+
+    def _forward_once(self, X, step: int) -> torch.Tensor:
+        """One forward pass over the low-resolution inputs `X`, as every step of the sampler makes."""
+        outs = []
+        for i in range(0, len(X), step):
+            xb = self.batch_of(X, torch.arange(i, min(i + step, len(X))))
+            cond = upsample_condition(xb.float(), self.scale)
+            with self._autocast():
+                out = self.model(pack(cond, cond, torch.full((len(xb),), 0.5)))
+            outs.append(out.float().cpu())
+        return torch.cat(outs)
+
+    @torch.no_grad()
+    def _probe_pass(self, split: str) -> float:
+        """Seconds of one forward pass over the split. The first call is a warm-up (kernel selection,
+        allocator); for a region it also finds out which windows the network takes."""
+        region, X = self.data.get("whole", {}).get(split), self.split("X" + split)
         self.model.eval()
-        with torch.no_grad(), self._autocast():
-            self.model(packed)  # warm-up (kernel selection, allocator)
-            self._sync()
-            t0 = time.time()
-            self.model(packed)
-            self._sync()
-        return time.time() - t0
+        if region is None:
+            batches, X, step = math.ceil(len(X) / EVAL_BATCH), X[:EVAL_BATCH], EVAL_BATCH
+        else:
+            run = lambda w: self._forward_once(w.x, w.batch)
+            windows, self.side = region.windows_for(run)
+            batches, X, step = math.ceil(len(windows.x) / windows.batch), windows.x[: windows.batch], windows.batch  # fmt: skip
+        self._forward_once(X, step)
+        self._sync()
+        t0 = time.time()
+        self._forward_once(X, step)
+        self._sync()
+        return (time.time() - t0) * batches
 
     def _sync(self) -> None:
         """Wait for the GPU: without it the clock only times the kernel launches."""
         if self.device.type == "cuda":  # pragma: no cover - needs a CUDA GPU (CI has none)
             torch.cuda.synchronize(self.device)
 
+    def _sample(self, X, step: int) -> torch.Tensor:
+        """DDIM samples for the low-resolution inputs `X`, always from the same noise."""
+        gen, outs = torch.Generator().manual_seed(int(self.dcfg["sample_seed"])), []
+        for i in range(0, len(X), step):
+            xb = self.batch_of(X, torch.arange(i, min(i + step, len(X)))).float()
+            cond = 2 * upsample_condition(xb, self.scale) - 1
+            with self._autocast():
+                x = ddim_sample(
+                    self.model, cond, self.sched, self.steps, gen, **sampler_args(self.dcfg)
+                )
+            outs.append(((x.clamp(-1, 1) + 1) / 2).float().cpu())
+        return torch.cat(outs)
+
     @torch.no_grad()
     def evaluate(self, split: str) -> dict:
         t0 = time.time()
-        X = self.split("X" + split)
-        gen = torch.Generator().manual_seed(int(self.dcfg["sample_seed"]))
-        outs = []
+        self.scored, region = None, self.data.get("whole", {}).get(split)
         with self.ema.applied(self.model):
             self.model.eval()
-            for i in range(0, len(X), EVAL_BATCH):
-                cond = (
-                    2
-                    * upsample_condition(
-                        self.batch_of(X, torch.arange(i, min(i + EVAL_BATCH, len(X)))).float(),
-                        self.scale,
-                    )
-                    - 1
-                )
-                with self._autocast():
-                    x = ddim_sample(
-                        self.model, cond, self.sched, self.steps, gen, **sampler_args(self.dcfg)
-                    )
-                outs.append(((x.clamp(-1, 1) + 1) / 2).float().cpu())
+            if region is None:
+                out = self._sample(self.split("X" + split), EVAL_BATCH)
+            else:  # in one piece, as every other method (BUG-349)
+                out, self.side = region.restore(lambda w: self._sample(w.x, w.batch))
+                self.scored = region.text(self.side)
         self.last_eval_seconds = time.time() - t0
         if _mode() == "work":
             _spend(self.eval_cost(split))
         d = self.data
+        pred = out.numpy()
+        self.last_pred = pred if np.isfinite(pred).all() else None  # core.samples_of
         return _core.compute_metrics(
-            d["y_raw"][split], torch.cat(outs).numpy(), d["task"], d["primary"], d.get("scale", 1)
+            d["y_raw"][split], pred, d["task"], d["primary"], d.get("scale", 1)
         )

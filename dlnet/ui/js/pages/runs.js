@@ -1,6 +1,7 @@
 import { api } from "../api.js";
 import { ROW_CAP, clickRow, ctaLink, empty, moreRow, rowLink, table } from "../components.js";
 import { S, ago, busy, fmt, h, poll, put, statusEl, t } from "../core.js";
+import { score } from "../scores.js";
 
 export async function viewRuns(main) {
   const body = h("tbody");
@@ -28,7 +29,7 @@ export async function viewRuns(main) {
         h("td", {}, rowLink(href, r.name), h("span", { class: "sub" }, sub || r.path)),
         h("td", {}, busy(r.status) ? h("span", { class: "muted mono small" }, (r.progress || "").slice(0, 80)) : h("span", { class: "mono small" }, r.top1 || "—"),
           r.reason && !busy(r.status) && ["failed", "lost", "cancelled"].includes(r.status) ? h("span", { class: "sub bad-text", title: r.reason }, r.reason.slice(0, 90)) : null),
-        h("td", { class: "r num" }, fmt(r.val), r.val_std ? h("span", { class: "pm" }, " ±" + fmt(r.val_std)) : null),
+        h("td", { class: "r num" }, score(r.val, r)),
         h("td", { class: "r num" }, fmt(r.test)),
         h("td", { class: "muted" }, ago(r.modified)),
         h("td", { class: "r" }, statusEl(r.status)));

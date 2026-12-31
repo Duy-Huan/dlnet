@@ -8,7 +8,18 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from . import __version__, cli_schema, exp_service, mcp_tools, start_flow, ui_examples, ui_toolbox
+from . import (
+    __version__,
+    cli_schema,
+    exp_service,
+    mcp_tools,
+    start_flow,
+    ui_examples,
+    ui_paper,
+    ui_tasks,
+    ui_toolbox,
+    ui_view,
+)
 from . import projects_service as ps
 from .ui_app import browse, reveal
 from .ui_state import load_state, mcp_settings, save_mcp_settings
@@ -57,8 +68,25 @@ def _api_table(app, q, body):
     from . import cli_tools, core
 
     path = app.ws.path(q.get("path", ""), must_exist=True)
-    if path.suffix.lower() not in (".csv", ".tsv") or app.ws.private(path):
-        raise ValueError(f"{path.name} is not a table (.csv, .tsv)")
+    if path.suffix.lower() not in (
+        ".csv",
+        ".tsv",
+        ".xlsx",
+        ".xlsm",
+        ".parquet",
+        ".pq",
+    ) or app.ws.private(path):
+        raise ValueError(f"{path.name} is not a table (.csv, .tsv, .xlsx, .parquet)")
+    if path.suffix.lower() in (".xlsx", ".xlsm", ".parquet", ".pq"):
+        from .importers import tables
+
+        columns, df = tables.read_table_preview(path, nrows=200)
+        out: dict[str, Any] = {"columns": columns}
+        if q.get("column") in columns:
+            cells = df[q["column"]].dropna().astype(str)
+            found = list(dict.fromkeys(cells))
+            out["sample"] = {"rows": len(cells), "distinct": len(found), "sample": found[:5]}
+        return out
     columns = cli_tools._csv_columns(path)
     out: dict[str, Any] = {"columns": columns}
     if q.get("column") in columns:
@@ -98,6 +126,10 @@ _GET_ROUTES = {
     "/api/toolbox/run_plot": lambda app, q, body: ui_toolbox.run_plot(
         app.ws.root, q.get("run", ""), q.get("name", "")
     ),
+    "/api/view": lambda app, q, body: ui_view.about(app.ws, q),
+    "/api/view/pictures": lambda app, q, body: ui_view.pictures(app.ws, q),
+    "/api/view/pixel": lambda app, q, body: ui_view.pixel(app.ws, q),
+    "/api/view/figure": lambda app, q, body: ui_view.figure(app.ws, q),
 }  # fmt: skip
 
 
@@ -127,6 +159,9 @@ _POST_ROUTES = {
     "/api/examples/open": lambda app, q, body: ui_examples.open_example(app, body),
     "/api/examples/run": lambda app, q, body: ui_examples.run(app, body),
     "/api/examples/run_all": lambda app, q, body: ui_examples.run_all(app, body),
+    # New design: what to do with a file, and where the score of the run will come from
+    "/api/task/choices": lambda app, q, body: ui_tasks.question(app, body),
+    "/api/task/parts": lambda app, q, body: ui_tasks.parts(app, body),
 }  # fmt: skip
 
 
@@ -191,6 +226,13 @@ _PROJECT_POST |= {
     "/api/projects/exp/run": _exp_job,
     "/api/projects/exp/close": lambda app, q, body: exp_service.close(_exp_path(q, body), body),
     "/api/projects/exp/approval": _exp_approve,
+}  # fmt: skip
+# Results > Paper (dlnet/ui_paper.py)
+_GET_ROUTES |= {
+    "/api/paper": lambda app, q, body: ui_paper.listing(app),
+    "/api/paper/show": lambda app, q, body: ui_paper.show(app, q),
+    "/api/paper/figure": lambda app, q, body: ui_paper.figure(app, q),
+    "/api/paper/project": lambda app, q, body: ui_paper.project_table(q),
 }  # fmt: skip
 _GET_ROUTES |= _PROJECT_GET
 _POST_ROUTES |= _PROJECT_POST

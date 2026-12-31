@@ -105,7 +105,7 @@ def _hsi(folder: Path) -> tuple[Path, str]:
     rng = np.random.default_rng(0)
     h = w = 48
     bands, k = 30, 4
-    # diagonal stripes: every 16x16 block of the default block split holds all four classes
+    # diagonal stripes: every place of the scene holds all four classes
     gt = 1 + ((np.arange(h)[:, None] + np.arange(w)[None, :]) // 6) % k
     base = np.cumsum(rng.normal(size=(k, bands)), axis=1)
     cube = (base[gt - 1] + rng.normal(scale=0.8, size=(h, w, bands))).astype(np.float32)
@@ -124,6 +124,19 @@ def _hsi_sr(folder: Path) -> tuple[Path, str]:
     p = folder / "sample_hsi_sr.npz"
     np.savez(p, hr=hr)
     return p, "ten 32x32 hyperspectral cubes with 8 bands to super-resolve"
+
+
+def _restoration(folder: Path) -> tuple[Path, str]:
+    rng = np.random.default_rng(0)
+    yy, xx = np.mgrid[0:32, 0:32] / 32
+    turn = rng.uniform(0, 2 * np.pi, (12, 1, 1))
+    clean = 128 + 90 * np.sin(2 * np.pi * (2 * xx + yy) + turn) * np.where(
+        xx > rng.uniform(0.2, 0.8, (12, 1, 1)), 1, -1
+    )
+    noisy = np.clip(clean + rng.normal(scale=20, size=clean.shape), 0, 255)
+    p = folder / "sample_restoration.npz"
+    np.savez(p, noisy=noisy.round().astype(np.uint8), clean=clean.round().astype(np.uint8))
+    return p, "twelve 32x32 grey images with noise and the same images without it"
 
 
 def _audio(folder: Path) -> tuple[Path, str]:
@@ -213,6 +226,7 @@ SAMPLES: dict[str, Callable[[Path], tuple[Path, str]]] = {
     "recsys": _recsys,
     "hsi": _hsi,
     "hsi_sr": _hsi_sr,
+    "image_restoration": _restoration,
     "audio": _audio,
     "volume": _volume,
     "forecasting": _forecasting,

@@ -18,7 +18,6 @@ import itertools
 import json
 import math
 import random
-import secrets
 import threading
 import time
 from pathlib import Path
@@ -28,14 +27,13 @@ import numpy as np
 from . import stats
 from .service import ServiceError
 from .sharedlock import Busy, SharedLock
-from .trials import FINAL, FLAGS, Trials, _read, _write
+from .trials import ENDED, FLAGS, Trials, _read, _write, new_folder
 
 AMPS = ("auto", "off", "bf16", "fp16")
 AXES = ("lr", "wd", "batch", "epochs", "seed", "amp", "target")
 MODES = ("grid", "random")
 MAX_TRIALS = 200
 BEST_FILE = "best_hparams.json"
-ENDED = (*FINAL, "deleted")  # a trial that needs no slot and no waiting (see `_trial_safe`)
 
 
 def parse_space(text: str | dict | None) -> dict[str, list]:
@@ -216,9 +214,7 @@ class Sweeps:
                     f"{est['balance']}: run it on this machine, shrink it, or lower --hours-each",
                     error_id="E-COLAB",
                 )
-        sid = f"sw-{time.strftime('%y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
-        d = self.dir / sid
-        d.mkdir(parents=True)
+        sid, d = new_folder(self.dir, "sw")
         s = {"id": sid, "title": title or f"sweep of {len(items)} trials", "created": time.time(),
              "packages": list(packages), "data": data, "mode": mode, "space": parse_space(space) or self._default_space(packages),
              "seeds": seeds, "base": hparams or {}, "backends": backends, "colab_gpu": colab_gpu,
@@ -303,7 +299,7 @@ class Sweeps:
             hp = {k: v for k, v in it["hparams"].items() if k in FLAGS}
             try:
                 g = self.trials.start(it["package"], s["data"], hp, b, title=f"{s['id']} · {it['package'].split('/')[-1]}",
-                                      options={"gpu": s["colab_gpu"]} if b == "colab" else None)  # fmt: skip
+                                      options={"gpu": s["colab_gpu"]} if b == "colab" else None, view={"mb": 0})  # fmt: skip
             except ServiceError as e:
                 if s.get("any_folder") and not self.trials.any_folder and e.error_id == "E-PATH-REFUSED":  # fmt: skip
                     s["waiting"] = str(e)  # only the command line that started it may train these

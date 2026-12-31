@@ -31,6 +31,7 @@ from .core import (
     scale_linear,
     svg_doc,
     text,
+    text_ends,
 )
 
 
@@ -96,6 +97,8 @@ def confusion_matrix(
     height = top + bottom + k * cell
 
     els: list[str] = [text(left, 26, title, cls="title")]
+    names_x = [text(left - 8, 0, name, anchor="end", cls="label") for name in names]
+    true_x = min(20.0, min(text_ends("".join(names_x)))[0] - 12)  # left of the longest name
     for r in range(k):
         els.append(
             text(left - 8, top + r * cell + cell / 2 + 4, names[r], anchor="end", cls="label")
@@ -123,7 +126,9 @@ def confusion_matrix(
         text(left + k * cell / 2, height - 14, "Predicted label", anchor="middle", cls="axis-label")
     )
     els.append(
-        text(20, top + k * cell / 2, "True label", anchor="middle", cls="axis-label", rotate=-90)
+        text(
+            true_x, top + k * cell / 2, "True label", anchor="middle", cls="axis-label", rotate=-90
+        )
     )
 
     correct = sum(mat[i][i] for i in range(k))

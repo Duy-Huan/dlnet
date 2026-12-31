@@ -273,6 +273,17 @@ def positive_int(s: str) -> int:
     return v
 
 
+def not_negative(s: str) -> float:
+    """argparse `type=`: a number >= 0."""
+    try:
+        v = float(s)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid number: {s!r}") from None
+    if not 0 <= v < float("inf"):
+        raise argparse.ArgumentTypeError(f"{s!r}: it must be a number, 0 or more")
+    return v
+
+
 def env_default(name: str, default):
     """The environment variable `name` when it is set and not empty, else `default`."""
     return os.environ.get(name) or default

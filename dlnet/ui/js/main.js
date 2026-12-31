@@ -37,6 +37,7 @@ async function boot() {
   const chat = initChatDock();
   shortcuts(jobs, chat);
   try { await loadState(); } catch (e) { /* the banner explains; the router renders the error page */ }
+  chat.draw();  // the workspace is known now
   window.addEventListener("hashchange", route);
   route();
   startChromePolling();

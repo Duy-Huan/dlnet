@@ -1,0 +1,3 @@
+id: E001
+hypothesis: "A small EDSR is better than back-projection on every scene"
+# Keys below override configs/base.yaml (deep merge). Commit before training.

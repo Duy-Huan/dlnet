@@ -34,6 +34,13 @@ dlnet --version
 dlnet selfcheck            # runs one full design trial (about 20-60 seconds)
 ```
 
+## Bundled data readers
+
+The standalone installers (`.exe`, `.deb`, `.rpm`) and the product container (`Containerfile`) bundle `Pillow`, `openpyxl`, `tifffile` and `h5py` (pinned in `requirements-bundle.txt`) in addition to the pure-Python readers (8-bit PNG, WAV, CSV, ENVI):
+
+- **Works out of the box** in the installed program and container: CSV / TSV (tabular, text, forecasting), Excel (`.xlsx`), JPEG / WebP / PNG (with EXIF orientation), GeoTIFF / multi-page TIFF (`.tif`, `.tiff`), HDF5 / PRISMA `.he5` / MATLAB 7.3 (`.mat`), ENVI (`.dat`+`.hdr`), and WAV audio folders.
+- **Not bundled (pip install only)**: **Parquet** (`pyarrow`, large binary wheel) and **NIfTI** (`nibabel`). In the installed program or container, DLNet refuses those two formats with a one-line conversion command (pandas `.to_csv()` for Parquet, nibabel `np.savez()` for NIfTI) or suggests a pip install with the `import` extra (`pip install -e ".[import]"` from source, or `pip install "dlnet[import] @ <wheel URL>"`). Plain `pip install` stays small and installs only what you request.
+
 ## Usage
 
 Every command is as in [user-guide.md](user-guide.md), with `dlnet` in place of `python -m dlnet`:
@@ -311,7 +318,7 @@ Every release tag **must** have installers for every platform in `scripts/releas
 Trial build on your machine (creates the installer for the operating system you are using in `dist/installers/`):
 
 ```bash
-pip install ".[design]" "pyinstaller==6.22.0"     # torch CPU first, unless you want a package of several GB
+pip install ".[design]" -r requirements-bundle.txt "pyinstaller==6.22.0"     # torch CPU first, unless you want a package of several GB
 python scripts/build_installer.py
 ```
 

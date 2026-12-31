@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dlnet"
-version = "2.19.2"
+version = "2.22.0"
 description = "Framework that designs deep learning networks from data and packages PyTorch baselines"
 requires-python = ">=3.10"
 dependencies = []
@@ -13,6 +13,7 @@ dependencies = []
 dev = ["pytest>=8", "ruff>=0.5", "pyyaml", "coverage>=7.10", "mypy>=1.10", "types-PyYAML"]
 design = ["numpy", "pandas", "scipy", "scikit-learn", "threadpoolctl", "torch", "pyyaml", "certifi"]
 notebook = ["jupyterlab", "nbclient", "nbformat", "jupytext"]
+import = ["Pillow", "openpyxl", "pyarrow", "tifffile", "h5py", "nibabel"]
 
 [project.scripts]
 dlnet = "dlnet.cli:main"
@@ -24,7 +25,7 @@ hsi = "dlnet.toolbox.hsi:register_hsi"
 include = ["dlnet*"]
 
 [tool.setuptools.package-data]
-dlnet = ["data/*.jsonl", "data/*.json", "ui/*.html", "ui/*.js", "ui/js/*.js", "ui/js/pages/*.js", "ui/*.css", "ui/*.svg", "ui/i18n/*.json", "skills/*/SKILL.md", "examples_pkg/index.json", "examples_pkg/*/*/example.py", "examples_pkg/*/*/README.md", "examples_pkg/*/*/expected.json"]
+dlnet = ["data/*.jsonl", "data/*.json", "ui/*.html", "ui/*.js", "ui/js/*.js", "ui/js/pages/*.js", "ui/*.css", "ui/*.svg", "ui/i18n/*.json", "skills/*/SKILL.md", "examples_pkg/index.json", "project/hsi_sr_files/*", "project/hsi_sr_files/src/*.py", "project/hsi_sr_files/src/models/*.py", "project/hsi_sr_files/tests/*.py", "examples_pkg/*/*/example.py", "examples_pkg/*/*/README.md", "examples_pkg/*/*/expected.json"]
 
 [tool.ruff]
 line-length = 100
@@ -54,6 +55,7 @@ skip_covered = true
 [tool.mypy]
 python_version = "3.10"
 files = ["dlnet"]
+exclude = ["^dlnet/project/hsi_sr_files/"]  # files of generated projects: they import the `lib/` made there
 ignore_missing_imports = true  # scikit-learn, scipy, pandas and friends ship no complete stubs
 
 # Modules that do not pass yet. Each one is listed in qa/reports/2.5.0/mypy-baseline.md with its error

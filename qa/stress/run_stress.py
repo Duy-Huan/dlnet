@@ -561,7 +561,12 @@ def fetch_chain(version: str, new_rpm: Path, tmp: Path) -> tuple[list[Path], str
         if "rpm" not in got:
             return [], f"release {v} has no rpm asset"
         chain.append(got["rpm"])
-    return [*chain, new_rpm], ""
+    # `podman cp` reads the path on the host, which may not see the cache of a sandboxed session;
+    # the folder of the run is one it sees
+    here = tmp / "chain-2" / new_rpm.name
+    here.parent.mkdir(exist_ok=True)
+    shutil.copy2(new_rpm, here)
+    return [*chain, here], ""
 
 
 if __name__ == "__main__":

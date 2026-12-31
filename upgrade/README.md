@@ -51,6 +51,9 @@ Dashboard layout for owner review: [ui-layout-proposal.md](ui-layout-proposal.md
 | [v2.17.0](v2.17.0.md) | Reproducible research pack | done | - | v2.15.0 | 2.19.0 |
 | [v2.18.0](v2.18.0.md) | Onboarding, doctor and a first successful run | done | - | v2.9.0 | 2.19.0 |
 | [v2.19.0](v2.19.0.md) | Own-network benchmark: `dlnet benchmark --model mymodel.py:Net` | done | - | v2.15.0 | 2.19.0 |
+| [v2.20.0](v2.20.0.md) | Numbers you can publish: paired verdicts, HSI protocols, many scenes in one table | done | - | v2.19.0 | 2.22.0 |
+| [v2.21.0](v2.21.0.md) | Your data as it is: import, more applications, more guidance | done | - | v2.20.0 | 2.22.0 |
+| [v2.22.0](v2.22.0.md) | See what you publish: task choice, picture viewer, paper page | done | - | v2.20.0, v2.21.0 | 2.22.0 |
 | [v3.0.0](v3.0.0.md) | Verifier and diagnostics | proposed | - | v2.5.0 | - |
 | [v3.1.0](v3.1.0.md) | Agent adapters, config and doctor | proposed | - | v3.0.0 | - |
 | [v3.2.0](v3.2.0.md) | MAP-Elites archive and memory | proposed | - | v3.0.0 | - |

@@ -217,12 +217,15 @@ def refine(results, data, build_fn, deadline, epochs_recipe=100, log=print, fold
     """Estimate hyperparameters per finalist; adopt them only when clearly better on validation.
 
     Same epochs, seeds and splits as the search, so the numbers are comparable. A proposal is adopted if
-    its mean validation score beats the searched one by more than the larger seed std.
+    its mean validation score beats the searched one by more than the larger seed std and the paired
+    interval of the difference over the validation samples is above 0 (dlnet/paired.py; without a
+    per-sample record the sampling error of one score stands in).
     Each result gets r['hparams'] with the searched, estimated and validated values.
     mode: "on" refines every finalist the budget allows; "auto" only those with >= 2 runs (with one
     run the improvement cannot be told from noise: 0/15 adopted in the audit, 39-57 % of the wall
     time); "off" none.
     """
+    from . import paired
     from .search import eval_runs, sampling_noise, summarize
 
     folds = folds or [data]
@@ -259,21 +262,28 @@ def refine(results, data, build_fn, deadline, epochs_recipe=100, log=print, fold
             continue
         cand = {**cfg, "lr": est["lr"], "batch": est["batch"], "wd": est["wd"]}
         ran: list = []
+        kept: list = []
+        shown: list = []
         vals, tests, _, _ = eval_runs(
             cand, folds, build_fn, r["epochs"], r["n_seeds"], deadline, cache=cache,
-            run_cost=_refine_cost(r, data)[1] / max(r["n_seeds"], 1), ran=ran,
+            run_cost=_refine_cost(r, data)[1] / max(r["n_seeds"], 1), ran=ran, samples=kept,
+            pictures=shown,
         )  # fmt: skip
         if not vals:  # every run with the proposal failed: keep the searched values
             continue
-        new = summarize(vals, tests, ran, len(folds))
+        new = summarize(vals, tests, ran, len(folds), kept, shown)
         if new["runs"]["run"] != (r.get("runs") or new["runs"])["run"]:
             r["hparams"]["skipped"] = "fewer runs"  # other seeds and splits: no comparison
             continue
         v, sd = new["val_mean"], new["val_std"]
         r["hparams"]["val_estimated"] = v
         labels = data.get("y_raw", {}).get("va")
+        res = paired.between(new, r, "va")
         noise = sampling_noise(r["val_mean"], data["primary"], len(data["yva"]), labels)
-        if v - r["val_mean"] > max(sd, r["val_std"], noise, 1e-9):  # one run: validation noise
+        if res is not None and r["n_seeds"] > 1:  # one run: the spread over the seeds is unknown
+            noise = 0.0
+        beyond = v - r["val_mean"] > max(sd, r["val_std"], noise, 1e-9)
+        if beyond and (res is None or paired.side(res) == "better"):
             r["cfg"] = cand
             r.update(new)
             r["hparams"]["adopted"] = "estimated"

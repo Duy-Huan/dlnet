@@ -74,12 +74,14 @@ def test_every_service_error_site_names_an_id():
 
 def test_a_bare_message_system_exit_lives_only_in_modules_that_ship_inside_packages():
     """core.py, inference.py and the data loaders are copied into every exported package and may
-    not import dlnet.cli_util; the CLI turns their SystemExit(message) into E-INPUT-INVALID."""
+    not import dlnet.cli_util; the CLI turns their SystemExit(message) into E-INPUT-INVALID.
+    A number is an exit code, not a message."""
     bad = []
     for f in sorted(PKG.rglob("*.py")):
         for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
             if (isinstance(n, ast.Call) and getattr(n.func, "id", None) == "SystemExit" and n.args
-                    and not isinstance(n.args[0], ast.Call) and f.name not in SELF_CONTAINED):  # fmt: skip
+                    and not isinstance(n.args[0], ast.Call) and f.name not in SELF_CONTAINED
+                    and not isinstance(getattr(n.args[0], "value", None), int)):  # fmt: skip
                 bad.append((f.name, n.lineno))
     assert not bad, f"use CliError(message, error_id=...) instead of SystemExit(message): {bad}"
 

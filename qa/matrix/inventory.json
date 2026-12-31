@@ -246,6 +246,31 @@
   "positional": false,
   "what": "option --seeds of `dlnet benchmark`"
  },
+ "cli:benchmark:--sr-base": {
+  "choices": [
+   "bicubic",
+   "back-projection",
+   "both"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --sr-base of `dlnet benchmark`"
+ },
+ "cli:benchmark:--tables": {
+  "choices": [
+   "metric",
+   "scene"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --tables of `dlnet benchmark`"
+ },
  "cli:benchmark:--target": {
   "choices": null,
   "flag": false,
@@ -260,7 +285,8 @@
    "tabular",
    "image",
    "hsi",
-   "series"
+   "series",
+   "hsi-sr"
   ],
   "flag": false,
   "group": "cli",
@@ -312,7 +338,8 @@
    "show",
    "export",
    "cancel",
-   "list"
+   "list",
+   "suite"
   ],
   "flag": false,
   "group": "cli",
@@ -329,6 +356,15 @@
   "pos": 1,
   "positional": true,
   "what": "option name of `dlnet benchmark`"
+ },
+ "cli:benchmark:suite": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 2,
+  "positional": true,
+  "what": "option suite of `dlnet benchmark`"
  },
  "cli:chat": {
   "group": "cli",
@@ -653,6 +689,51 @@
   "positional": false,
   "what": "option --block-size of `dlnet design`"
  },
+ "cli:design:--blur-angle": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-angle of `dlnet design`"
+ },
+ "cli:design:--blur-length": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-length of `dlnet design`"
+ },
+ "cli:design:--blur-sigma": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-sigma of `dlnet design`"
+ },
+ "cli:design:--blur-sigma2": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-sigma2 of `dlnet design`"
+ },
+ "cli:design:--blur-size": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-size of `dlnet design`"
+ },
  "cli:design:--budget": {
   "choices": null,
   "flag": false,
@@ -719,10 +800,27 @@
   "positional": false,
   "what": "option --data of `dlnet design`"
  },
+ "cli:design:--date-format": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --date-format of `dlnet design`"
+ },
  "cli:design:--degrade": {
   "choices": [
    "bicubic",
-   "gauss"
+   "gauss",
+   "moffat",
+   "airy",
+   "sinc",
+   "lorentzian2",
+   "kolmogorov",
+   "parabolic",
+   "aniso-gauss",
+   "motion"
   ],
   "flag": false,
   "group": "cli",
@@ -883,6 +981,15 @@
   "positional": false,
   "what": "option --json of `dlnet design`"
  },
+ "cli:design:--keep-invalid": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --keep-invalid of `dlnet design`"
+ },
  "cli:design:--lookback": {
   "choices": null,
   "flag": false,
@@ -946,6 +1053,15 @@
   "positional": false,
   "what": "option --msi-bands of `dlnet design`"
  },
+ "cli:design:--msi-noise-snr": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --msi-noise-snr of `dlnet design`"
+ },
  "cli:design:--msi-response": {
   "choices": null,
   "flag": false,
@@ -990,6 +1106,40 @@
   "pos": null,
   "positional": false,
   "what": "option --no-zoo-presets of `dlnet design`"
+ },
+ "cli:design:--noise": {
+  "choices": [
+   "white",
+   "per-band",
+   "stripes",
+   "deadlines",
+   "impulse",
+   "mixture"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --noise of `dlnet design`"
+ },
+ "cli:design:--noise-sigma": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --noise-sigma of `dlnet design`"
+ },
+ "cli:design:--noise-snr": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --noise-snr of `dlnet design`"
  },
  "cli:design:--objective": {
   "choices": [
@@ -1090,6 +1240,20 @@
   "positional": false,
   "what": "option --recipe of `dlnet design`"
  },
+ "cli:design:--region-place": {
+  "choices": [
+   "0",
+   "1",
+   "2",
+   "3"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --region-place of `dlnet design`"
+ },
  "cli:design:--rung-score": {
   "choices": [
    "val",
@@ -1111,6 +1275,15 @@
   "pos": null,
   "positional": false,
   "what": "option --rungs of `dlnet design`"
+ },
+ "cli:design:--save-split": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --save-split of `dlnet design`"
  },
  "cli:design:--scale": {
   "choices": null,
@@ -1172,9 +1345,31 @@
   "positional": false,
   "what": "option --seeds of `dlnet design`"
  },
+ "cli:design:--series": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --series of `dlnet design`"
+ },
+ "cli:design:--small-classes": {
+  "choices": [
+   "keep-train",
+   "drop"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --small-classes of `dlnet design`"
+ },
  "cli:design:--split": {
   "choices": [
    "auto",
+   "disjoint",
    "pixel",
    "block"
   ],
@@ -1185,6 +1380,28 @@
   "positional": false,
   "what": "option --split of `dlnet design`"
  },
+ "cli:design:--split-file": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --split-file of `dlnet design`"
+ },
+ "cli:design:--sr-base": {
+  "choices": [
+   "bicubic",
+   "back-projection",
+   "both"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --sr-base of `dlnet design`"
+ },
  "cli:design:--sr-patch": {
   "choices": null,
   "flag": false,
@@ -1193,6 +1410,29 @@
   "pos": null,
   "positional": false,
   "what": "option --sr-patch of `dlnet design`"
+ },
+ "cli:design:--sr-split": {
+  "choices": [
+   "auto",
+   "region",
+   "cube",
+   "tile"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --sr-split of `dlnet design`"
+ },
+ "cli:design:--sr-stride": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --sr-stride of `dlnet design`"
  },
  "cli:design:--surrogate-weight": {
   "choices": null,
@@ -1227,7 +1467,10 @@
    "classification",
    "regression",
    "multilabel",
-   "fusion"
+   "fusion",
+   "denoising",
+   "deblurring",
+   "super_resolution"
   ],
   "flag": false,
   "group": "cli",
@@ -1235,6 +1478,15 @@
   "pos": null,
   "positional": false,
   "what": "option --task of `dlnet design`"
+ },
+ "cli:design:--test-region": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --test-region of `dlnet design`"
  },
  "cli:design:--threads": {
   "choices": null,
@@ -1244,6 +1496,15 @@
   "pos": null,
   "positional": false,
   "what": "option --threads of `dlnet design`"
+ },
+ "cli:design:--time": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --time of `dlnet design`"
  },
  "cli:design:--tolerance": {
   "choices": null,
@@ -1271,6 +1532,60 @@
   "pos": null,
   "positional": false,
   "what": "option --tournament of `dlnet design`"
+ },
+ "cli:design:--train-per-class": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --train-per-class of `dlnet design`"
+ },
+ "cli:design:--val-per-class": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --val-per-class of `dlnet design`"
+ },
+ "cli:design:--val-region": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --val-region of `dlnet design`"
+ },
+ "cli:design:--valid-max": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --valid-max of `dlnet design`"
+ },
+ "cli:design:--view-mb": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --view-mb of `dlnet design`"
+ },
+ "cli:design:--wavelengths": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --wavelengths of `dlnet design`"
  },
  "cli:design:--x-key": {
   "choices": null,
@@ -2382,6 +2697,229 @@
   "positional": true,
   "what": "option action of `dlnet ide`"
  },
+ "cli:import": {
+  "group": "cli",
+  "what": "command `dlnet import`"
+ },
+ "cli:import:--as": {
+  "choices": [
+   "auto",
+   "image_classification",
+   "image_segmentation",
+   "image_reconstruction",
+   "image_restoration",
+   "audio",
+   "tabular",
+   "text",
+   "forecasting",
+   "hsi",
+   "hsi_sr",
+   "volume"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --as of `dlnet import`"
+ },
+ "cli:import:--band-axis": {
+  "choices": [
+   "auto",
+   "0",
+   "1",
+   "2"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --band-axis of `dlnet import`"
+ },
+ "cli:import:--check": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --check of `dlnet import`"
+ },
+ "cli:import:--date-format": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --date-format of `dlnet import`"
+ },
+ "cli:import:--document-col": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --document-col of `dlnet import`"
+ },
+ "cli:import:--duration": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --duration of `dlnet import`"
+ },
+ "cli:import:--gt": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --gt of `dlnet import`"
+ },
+ "cli:import:--gt-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --gt-key of `dlnet import`"
+ },
+ "cli:import:--json": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --json of `dlnet import`"
+ },
+ "cli:import:--key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --key of `dlnet import`"
+ },
+ "cli:import:--max-ram-mb": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --max-ram-mb of `dlnet import`"
+ },
+ "cli:import:--only": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --only of `dlnet import`"
+ },
+ "cli:import:--out": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --out of `dlnet import`"
+ },
+ "cli:import:--resize-mode": {
+  "choices": [
+   "resize",
+   "crop"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --resize-mode of `dlnet import`"
+ },
+ "cli:import:--sample-rate": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --sample-rate of `dlnet import`"
+ },
+ "cli:import:--series": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --series of `dlnet import`"
+ },
+ "cli:import:--sheet": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --sheet of `dlnet import`"
+ },
+ "cli:import:--size": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --size of `dlnet import`"
+ },
+ "cli:import:--target": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --target of `dlnet import`"
+ },
+ "cli:import:--text-col": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --text-col of `dlnet import`"
+ },
+ "cli:import:--time": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --time of `dlnet import`"
+ },
+ "cli:import:path": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": 0,
+  "positional": true,
+  "what": "option path of `dlnet import`"
+ },
  "cli:info": {
   "group": "cli",
   "what": "command `dlnet info`"
@@ -3205,6 +3743,51 @@
   "positional": false,
   "what": "option --block-size of `dlnet plan`"
  },
+ "cli:plan:--blur-angle": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-angle of `dlnet plan`"
+ },
+ "cli:plan:--blur-length": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-length of `dlnet plan`"
+ },
+ "cli:plan:--blur-sigma": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-sigma of `dlnet plan`"
+ },
+ "cli:plan:--blur-sigma2": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-sigma2 of `dlnet plan`"
+ },
+ "cli:plan:--blur-size": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --blur-size of `dlnet plan`"
+ },
  "cli:plan:--budget": {
   "choices": null,
   "flag": false,
@@ -3271,10 +3854,27 @@
   "positional": false,
   "what": "option --data of `dlnet plan`"
  },
+ "cli:plan:--date-format": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --date-format of `dlnet plan`"
+ },
  "cli:plan:--degrade": {
   "choices": [
    "bicubic",
-   "gauss"
+   "gauss",
+   "moffat",
+   "airy",
+   "sinc",
+   "lorentzian2",
+   "kolmogorov",
+   "parabolic",
+   "aniso-gauss",
+   "motion"
   ],
   "flag": false,
   "group": "cli",
@@ -3435,6 +4035,15 @@
   "positional": false,
   "what": "option --json of `dlnet plan`"
  },
+ "cli:plan:--keep-invalid": {
+  "choices": null,
+  "flag": true,
+  "group": "cli",
+  "kind": "bool",
+  "pos": null,
+  "positional": false,
+  "what": "option --keep-invalid of `dlnet plan`"
+ },
  "cli:plan:--lookback": {
   "choices": null,
   "flag": false,
@@ -3498,6 +4107,15 @@
   "positional": false,
   "what": "option --msi-bands of `dlnet plan`"
  },
+ "cli:plan:--msi-noise-snr": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --msi-noise-snr of `dlnet plan`"
+ },
  "cli:plan:--msi-response": {
   "choices": null,
   "flag": false,
@@ -3542,6 +4160,40 @@
   "pos": null,
   "positional": false,
   "what": "option --no-zoo-presets of `dlnet plan`"
+ },
+ "cli:plan:--noise": {
+  "choices": [
+   "white",
+   "per-band",
+   "stripes",
+   "deadlines",
+   "impulse",
+   "mixture"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --noise of `dlnet plan`"
+ },
+ "cli:plan:--noise-sigma": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --noise-sigma of `dlnet plan`"
+ },
+ "cli:plan:--noise-snr": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --noise-snr of `dlnet plan`"
  },
  "cli:plan:--objective": {
   "choices": [
@@ -3642,6 +4294,20 @@
   "positional": false,
   "what": "option --recipe of `dlnet plan`"
  },
+ "cli:plan:--region-place": {
+  "choices": [
+   "0",
+   "1",
+   "2",
+   "3"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --region-place of `dlnet plan`"
+ },
  "cli:plan:--rung-score": {
   "choices": [
    "val",
@@ -3672,6 +4338,15 @@
   "pos": null,
   "positional": false,
   "what": "option --save of `dlnet plan`"
+ },
+ "cli:plan:--save-split": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --save-split of `dlnet plan`"
  },
  "cli:plan:--scale": {
   "choices": null,
@@ -3733,9 +4408,31 @@
   "positional": false,
   "what": "option --seeds of `dlnet plan`"
  },
+ "cli:plan:--series": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --series of `dlnet plan`"
+ },
+ "cli:plan:--small-classes": {
+  "choices": [
+   "keep-train",
+   "drop"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --small-classes of `dlnet plan`"
+ },
  "cli:plan:--split": {
   "choices": [
    "auto",
+   "disjoint",
    "pixel",
    "block"
   ],
@@ -3746,6 +4443,28 @@
   "positional": false,
   "what": "option --split of `dlnet plan`"
  },
+ "cli:plan:--split-file": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --split-file of `dlnet plan`"
+ },
+ "cli:plan:--sr-base": {
+  "choices": [
+   "bicubic",
+   "back-projection",
+   "both"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --sr-base of `dlnet plan`"
+ },
  "cli:plan:--sr-patch": {
   "choices": null,
   "flag": false,
@@ -3754,6 +4473,29 @@
   "pos": null,
   "positional": false,
   "what": "option --sr-patch of `dlnet plan`"
+ },
+ "cli:plan:--sr-split": {
+  "choices": [
+   "auto",
+   "region",
+   "cube",
+   "tile"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --sr-split of `dlnet plan`"
+ },
+ "cli:plan:--sr-stride": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --sr-stride of `dlnet plan`"
  },
  "cli:plan:--surrogate-weight": {
   "choices": null,
@@ -3788,7 +4530,10 @@
    "classification",
    "regression",
    "multilabel",
-   "fusion"
+   "fusion",
+   "denoising",
+   "deblurring",
+   "super_resolution"
   ],
   "flag": false,
   "group": "cli",
@@ -3796,6 +4541,15 @@
   "pos": null,
   "positional": false,
   "what": "option --task of `dlnet plan`"
+ },
+ "cli:plan:--test-region": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --test-region of `dlnet plan`"
  },
  "cli:plan:--threads": {
   "choices": null,
@@ -3805,6 +4559,15 @@
   "pos": null,
   "positional": false,
   "what": "option --threads of `dlnet plan`"
+ },
+ "cli:plan:--time": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --time of `dlnet plan`"
  },
  "cli:plan:--tolerance": {
   "choices": null,
@@ -3832,6 +4595,60 @@
   "pos": null,
   "positional": false,
   "what": "option --tournament of `dlnet plan`"
+ },
+ "cli:plan:--train-per-class": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --train-per-class of `dlnet plan`"
+ },
+ "cli:plan:--val-per-class": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --val-per-class of `dlnet plan`"
+ },
+ "cli:plan:--val-region": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --val-region of `dlnet plan`"
+ },
+ "cli:plan:--valid-max": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "float",
+  "pos": null,
+  "positional": false,
+  "what": "option --valid-max of `dlnet plan`"
+ },
+ "cli:plan:--view-mb": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --view-mb of `dlnet plan`"
+ },
+ "cli:plan:--wavelengths": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --wavelengths of `dlnet plan`"
  },
  "cli:plan:--x-key": {
   "choices": null,
@@ -3938,6 +4755,24 @@
   "group": "cli",
   "what": "command `dlnet project`"
  },
+ "cli:project:--cube-key": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --cube-key of `dlnet project`"
+ },
+ "cli:project:--data": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --data of `dlnet project`"
+ },
  "cli:project:--default-branch": {
   "choices": null,
   "flag": false,
@@ -4010,6 +4845,15 @@
   "positional": false,
   "what": "option --repo of `dlnet project`"
  },
+ "cli:project:--scale": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "int",
+  "pos": null,
+  "positional": false,
+  "what": "option --scale of `dlnet project`"
+ },
  "cli:project:--set": {
   "choices": null,
   "flag": false,
@@ -4022,6 +4866,7 @@
  "cli:project:--template": {
   "choices": [
    "research",
+   "hsi-sr",
    "bare"
   ],
   "flag": false,
@@ -4408,6 +5253,15 @@
   "positional": false,
   "what": "option --out of `dlnet start`"
  },
+ "cli:start:--plugin": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --plugin of `dlnet start`"
+ },
  "cli:start:--sample": {
   "choices": [
    "anomaly",
@@ -4418,6 +5272,7 @@
    "hsi_sr",
    "image_classification",
    "image_reconstruction",
+   "image_restoration",
    "image_segmentation",
    "pointset",
    "recsys",
@@ -4442,6 +5297,32 @@
   "pos": null,
   "positional": false,
   "what": "option --target of `dlnet start`"
+ },
+ "cli:start:--task": {
+  "choices": [
+   "classification",
+   "regression",
+   "multilabel",
+   "denoising",
+   "deblurring",
+   "super_resolution",
+   "fusion"
+  ],
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --task of `dlnet start`"
+ },
+ "cli:start:--time": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --time of `dlnet start`"
  },
  "cli:study": {
   "group": "cli",
@@ -5773,8 +6654,12 @@
    "model_arg",
    "name",
    "seeds",
+   "sr_base",
+   "suite",
+   "tables",
    "target",
    "tune",
+   "wait",
    "wd",
    "x_key",
    "y_key"
@@ -5797,22 +6682,46 @@
  },
  "mcp:tool:dlnet_candidates": {
   "args": [
+   "blur_angle",
+   "blur_length",
+   "blur_sigma",
+   "blur_sigma2",
+   "blur_size",
    "context",
    "cube_key",
    "data",
    "degrade",
    "gt",
    "gt_key",
+   "keep_invalid",
    "limit",
+   "msi_bands",
+   "msi_noise_snr",
+   "msi_response",
+   "noise",
+   "noise_sigma",
+   "noise_snr",
    "patch",
    "pca",
    "per_family",
    "plugin",
+   "region_place",
    "scale",
+   "small_classes",
    "split",
+   "split_file",
+   "sr_base",
    "sr_patch",
+   "sr_split",
+   "sr_stride",
    "target",
    "task",
+   "test_region",
+   "train_per_class",
+   "val_per_class",
+   "val_region",
+   "valid_max",
+   "wavelengths",
    "x_key",
    "y_key",
    "zoo"
@@ -5874,6 +6783,11 @@
  },
  "mcp:tool:dlnet_design": {
   "args": [
+   "blur_angle",
+   "blur_length",
+   "blur_sigma",
+   "blur_sigma2",
+   "blur_size",
    "budget",
    "context",
    "cube_key",
@@ -5887,9 +6801,16 @@
    "goal",
    "gt",
    "gt_key",
+   "keep_invalid",
    "max_params",
    "meta_store",
+   "msi_bands",
+   "msi_noise_snr",
+   "msi_response",
    "name",
+   "noise",
+   "noise_sigma",
+   "noise_snr",
    "objective",
    "paper_recipe",
    "papers",
@@ -5897,18 +6818,30 @@
    "pca",
    "per_family",
    "plugin",
+   "region_place",
    "rung_score",
    "rungs",
    "scale",
    "seed",
    "seeds",
+   "small_classes",
    "split",
+   "split_file",
+   "sr_base",
    "sr_patch",
+   "sr_split",
+   "sr_stride",
    "target",
    "task",
+   "test_region",
    "threads",
    "topk",
+   "train_per_class",
+   "val_per_class",
+   "val_region",
+   "valid_max",
    "wait",
+   "wavelengths",
    "x_key",
    "y_key",
    "zoo"
@@ -6150,6 +7083,11 @@
  },
  "mcp:tool:dlnet_plan": {
   "args": [
+   "blur_angle",
+   "blur_length",
+   "blur_sigma",
+   "blur_sigma2",
+   "blur_size",
    "budget",
    "context",
    "cube_key",
@@ -6163,8 +7101,15 @@
    "goal",
    "gt",
    "gt_key",
+   "keep_invalid",
    "max_params",
    "meta_store",
+   "msi_bands",
+   "msi_noise_snr",
+   "msi_response",
+   "noise",
+   "noise_sigma",
+   "noise_snr",
    "objective",
    "paper_recipe",
    "papers",
@@ -6172,18 +7117,30 @@
    "pca",
    "per_family",
    "plugin",
+   "region_place",
    "rung_score",
    "rungs",
    "scale",
    "seed",
    "seeds",
+   "small_classes",
    "split",
+   "split_file",
+   "sr_base",
    "sr_patch",
+   "sr_split",
+   "sr_stride",
    "target",
    "task",
+   "test_region",
    "threads",
    "topk",
+   "train_per_class",
+   "val_per_class",
+   "val_region",
+   "valid_max",
    "wait",
+   "wavelengths",
    "x_key",
    "y_key",
    "zoo"
@@ -6213,19 +7170,43 @@
  },
  "mcp:tool:dlnet_profile": {
   "args": [
+   "blur_angle",
+   "blur_length",
+   "blur_sigma",
+   "blur_sigma2",
+   "blur_size",
    "cube_key",
    "data",
    "degrade",
    "gt",
    "gt_key",
+   "keep_invalid",
+   "msi_bands",
+   "msi_noise_snr",
+   "msi_response",
+   "noise",
+   "noise_sigma",
+   "noise_snr",
    "patch",
    "pca",
    "plugin",
+   "region_place",
    "scale",
+   "small_classes",
    "split",
+   "split_file",
+   "sr_base",
    "sr_patch",
+   "sr_split",
+   "sr_stride",
    "target",
    "task",
+   "test_region",
+   "train_per_class",
+   "val_per_class",
+   "val_region",
+   "valid_max",
+   "wavelengths",
    "x_key",
    "y_key"
   ],
@@ -6510,6 +7491,10 @@
   "group": "data",
   "what": "domain plugin image_reconstruction"
  },
+ "plugin:image_restoration": {
+  "group": "data",
+  "what": "domain plugin image_restoration"
+ },
  "plugin:image_segmentation": {
   "group": "data",
   "what": "domain plugin image_segmentation"
@@ -6653,6 +7638,22 @@
  "ui:api:/api/overview": {
   "group": "ui",
   "what": "dashboard endpoint /api/overview"
+ },
+ "ui:api:/api/paper": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/paper"
+ },
+ "ui:api:/api/paper/figure": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/paper/figure"
+ },
+ "ui:api:/api/paper/project": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/paper/project"
+ },
+ "ui:api:/api/paper/show": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/paper/show"
  },
  "ui:api:/api/projects": {
   "group": "ui",
@@ -6806,6 +7807,14 @@
   "group": "ui",
   "what": "dashboard endpoint /api/table"
  },
+ "ui:api:/api/task/choices": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/task/choices"
+ },
+ "ui:api:/api/task/parts": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/task/parts"
+ },
  "ui:api:/api/tool/*": {
   "group": "ui",
   "what": "dashboard endpoint family /api/tool/*"
@@ -6833,6 +7842,22 @@
  "ui:api:/api/update/check": {
   "group": "ui",
   "what": "dashboard endpoint /api/update/check"
+ },
+ "ui:api:/api/view": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/view"
+ },
+ "ui:api:/api/view/figure": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/view/figure"
+ },
+ "ui:api:/api/view/pictures": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/view/pictures"
+ },
+ "ui:api:/api/view/pixel": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/view/pixel"
  },
  "ui:api:/api/workspace": {
   "group": "ui",
@@ -6877,6 +7902,10 @@
  "ui:asset:js/main.js": {
   "group": "ui",
   "what": "dashboard script js/main.js loads"
+ },
+ "ui:asset:js/pages/benchmarks.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/benchmarks.js loads"
  },
  "ui:asset:js/pages/commands.js": {
   "group": "ui",
@@ -6934,6 +7963,14 @@
   "group": "ui",
   "what": "dashboard script js/pages/new.js loads"
  },
+ "ui:asset:js/pages/new_task.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/new_task.js loads"
+ },
+ "ui:asset:js/pages/paper.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/paper.js loads"
+ },
  "ui:asset:js/pages/project_common.js": {
   "group": "ui",
   "what": "dashboard script js/pages/project_common.js loads"
@@ -6985,6 +8022,14 @@
  "ui:asset:js/router.js": {
   "group": "ui",
   "what": "dashboard script js/router.js loads"
+ },
+ "ui:asset:js/scores.js": {
+  "group": "ui",
+  "what": "dashboard script js/scores.js loads"
+ },
+ "ui:asset:js/viewer.js": {
+  "group": "ui",
+  "what": "dashboard script js/viewer.js loads"
  },
  "ui:form:advise": {
   "group": "ui",
@@ -7041,6 +8086,10 @@
  "ui:form:ide": {
   "group": "ui",
   "what": "dashboard form `ide`"
+ },
+ "ui:form:import": {
+  "group": "ui",
+  "what": "dashboard form `import`"
  },
  "ui:form:info": {
   "group": "ui",
@@ -7202,6 +8251,14 @@
   "group": "ui",
   "what": "dashboard page #/results"
  },
+ "ui:page:results/benchmark": {
+  "group": "ui",
+  "what": "dashboard page #/results/benchmark"
+ },
+ "ui:page:results/benchmarks": {
+  "group": "ui",
+  "what": "dashboard page #/results/benchmarks"
+ },
  "ui:page:results/model": {
   "group": "ui",
   "what": "dashboard page #/results/model"
@@ -7209,6 +8266,10 @@
  "ui:page:results/models": {
   "group": "ui",
   "what": "dashboard page #/results/models"
+ },
+ "ui:page:results/paper": {
+  "group": "ui",
+  "what": "dashboard page #/results/paper"
  },
  "ui:page:results/run": {
   "group": "ui",
@@ -7245,6 +8306,10 @@
  "ui:page:toolbox/trials": {
   "group": "ui",
   "what": "dashboard page #/toolbox/trials"
+ },
+ "ui:state:bench.empty": {
+  "group": "ui",
+  "what": "dashboard state `bench.empty`"
  },
  "ui:state:chat.empty": {
   "group": "ui",
@@ -7310,6 +8375,10 @@
   "group": "ui",
   "what": "dashboard state `notfound.toolbox`"
  },
+ "ui:state:paper.empty": {
+  "group": "ui",
+  "what": "dashboard state `paper.empty`"
+ },
  "ui:state:run.map.empty": {
   "group": "ui",
   "what": "dashboard state `run.map.empty`"
@@ -7325,5 +8394,9 @@
  "ui:state:sweep.empty": {
   "group": "ui",
   "what": "dashboard state `sweep.empty`"
+ },
+ "ui:state:task.loading": {
+  "group": "ui",
+  "what": "dashboard state `task.loading`"
  }
 }

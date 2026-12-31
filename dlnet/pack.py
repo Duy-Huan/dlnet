@@ -42,7 +42,8 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from . import manifest, pack_verify, service
+from . import manifest, pack_verify, service, view
+from .core import SAMPLES
 from .pack_private import Private, is_text
 from .service import ServiceError
 from .study_motifs import package_in
@@ -177,6 +178,12 @@ def copy_tree(
             private.copy(path, dst / rel)
         count += 1
     return count
+
+
+def _pictures(with_data: bool) -> tuple[str, ...]:
+    """The folder of the pictures (dlnet/view.py) when it stays out of the pack: the truth in it is a part of
+    the data."""
+    return () if with_data else (view.FOLDER,)
 
 
 def _read(path: Path, default: Any = None) -> Any:
@@ -630,7 +637,7 @@ def build_run(
     names = {role: Path(str(n)).name for role, n in raw.items() if n}
     hparams = {k: values.get(k) or source.get(k) for k in FLAG_OF}
     warnings = private.keep([*names.values(), *(v for k, v in hparams.items() if k != "gt")])
-    copy_tree(run, out / "run", private, skip_dirs=("reference/cache",))
+    copy_tree(run, out / "run", private, skip_dirs=("reference/cache", *_pictures(with_data)))
     raw_parents = [
         p for n in raw.values() if n for p in (Path(str(n)).parent, ws_root / Path(str(n)).parent)
     ]
@@ -674,6 +681,7 @@ def _protocol(pkg: Path, board: dict, values: dict) -> dict:
 def _replay(board: dict, values: dict) -> dict:
     """How to run the design again and what it gave: `argv` with `{data}`, `{gt}` and `{out}`."""
     from . import cli_schema
+    from .mcp_schema import SR_SENSORS
 
     budget = board.get("budget") or {}
     reasons = []
@@ -697,8 +705,11 @@ def _replay(board: dict, values: dict) -> dict:
             ("extra_specs", "extra specs were used"),
             ("papers", "paper cards were trained"),
             ("msi_response", "a response file was used"),
+            ("wavelengths", "a wavelength file was used"),
+            ("split_file", "a split file was used"),
         ):
-            if values.get(key):
+            sensor = key == "msi_response" and values.get(key) in SR_SENSORS  # a name, not a file
+            if values.get(key) and not sensor:
                 reasons.append(why + " (not part of the pack)")
     argv: list[str] = []
     if not reasons:
@@ -759,7 +770,8 @@ def build_study(
     for net in state.get("nets", []):  # the files of your network import each other by name
         needed += (net.get("user") or {}).get("files") or []
     warnings = private.keep(needed)
-    copy_tree(study, out / kind, private, skip_dirs=("nets",) if bench else ("variants",))
+    nets = "nets" if bench else "variants"
+    copy_tree(study, out / kind, private, skip_dirs=(nets, *_pictures(with_data)))
     units: list[dict] = []
     packages: dict[str, Path] = {}
     names: dict[str, str] = {}
@@ -783,6 +795,11 @@ def build_study(
             }  # fmt: skip
             if item.get("phase") != "eval":
                 continue
+            if (
+                tdir / SAMPLES
+            ).is_file():  # the table is built from it again (`Benchmarks._samples`)
+                (out / kind / "samples").mkdir(exist_ok=True)
+                shutil.copy2(tdir / SAMPLES, out / kind / "samples" / f"{item['trial']}.npz")
         if not trial or not result or trial.get("status") != "succeeded":
             continue
         names["data"] = Path(trial["data"]).name

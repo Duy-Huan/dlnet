@@ -699,3 +699,37 @@ def test_j2_installs_numpy_for_the_system_python_that_runs_the_vendored_library(
     for s in matrix["scenarios"]:
         if s["id"].startswith("J-J2-"):
             assert "python3 python3-numpy" in s["steps"] and "journey.py" in s["steps"]
+
+
+def test_ui_probe_counts_the_no_form_of_a_yes_no_choice():
+    """The dashboard has one yes / no field for `--model` / `--no-model` (BUG-260)."""
+    from dlnet import cli_schema
+
+    lib = _support("lib")
+    options = next(c for c in cli_schema.commands() if c["name"] == "mlflow")["options"]
+    assert {"--model", "--no-model"} <= lib.form_flags(options)
+    assert lib.form_flags([{"flag": None, "dest": "action"}]) == {"action"}
+
+
+def test_the_row_without_jupyter_runs_its_notebook_from_a_folder_no_client_can_write(tmp_path):
+    """The server refuses changed code in a folder a client can write, so the row never reached the
+    message about jupyter (PW-174 and PW-184 of the runs on 2.19.0 and 2.19.2)."""
+    from types import SimpleNamespace
+
+    from dlnet.service import Workspace
+
+    row_extra = _support("row_extra")
+    calls = []
+
+    def call(tool, args):
+        calls.append(args)
+        return SimpleNamespace(ok=args["action"] == "copy", text="E-NOTEBOOK-EXTRA", rc=1)
+
+    ctx = SimpleNamespace(
+        a=SimpleNamespace(operation="example-run", failure="jupyter-missing", entry="mcp-http"),
+        ws=tmp_path,
+    )
+    row_extra.run(ctx, call, None, SimpleNamespace)
+    folder = tmp_path / calls[-1]["path"]
+    assert calls[-1]["action"] == "run" and (folder / "example.ipynb").is_file()
+    assert Workspace(tmp_path, sandbox=True).write_protected(folder)

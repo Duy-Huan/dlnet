@@ -11,6 +11,7 @@ overlapping windows would show the model its own future. The classical reference
 from __future__ import annotations
 
 import argparse
+import math
 
 import numpy as np
 
@@ -71,6 +72,22 @@ class _Persistence(reference.Persistence):
         return out[:, 0] if out.shape[1] == 1 else out
 
 
+FOREST_WINDOWS, FOREST_VALUES = 50_000, 500_000
+
+
+def _forest(windows: int, lags: int):
+    """The random forest on windows of `lags` values. Each split looks at all of them while windows x lags
+    is at most FOREST_VALUES, then at a random part, at least the square root (Breiman's rule for
+    classification); a tree draws at most FOREST_WINDOWS windows. All values of 7000 windows of 2000 took
+    18 minutes before the first training (BUG-337)."""
+    from sklearn.ensemble import RandomForestRegressor
+
+    rows = min(windows, FOREST_WINDOWS)
+    share = min(1.0, max(lags**-0.5, FOREST_VALUES / (rows * lags)))
+    return RandomForestRegressor(100, n_jobs=1, random_state=0, max_features=share,
+                                 max_samples=rows if rows < windows else None)  # fmt: skip
+
+
 class ForecastingPlugin(ArrayPlugin):
     """Multi-step forecasting of one long series, time-ordered split with a gap."""
 
@@ -86,16 +103,32 @@ class ForecastingPlugin(ArrayPlugin):
     default_lookback, default_horizon = 48, 12
 
     def add_arguments(self, parser):
-        for flag, default, text in (
-            ("--lookback", self.default_lookback, "samples the model reads"),
+        for flag, kw in (
+            (
+                "--lookback",
+                {
+                    "type": int,
+                    "default": self.default_lookback,
+                    "help": "[forecasting] samples the model reads",
+                },
+            ),
             (
                 "--horizon",
-                self.default_horizon,
-                "samples it forecasts (also the gap between splits)",
+                {
+                    "type": int,
+                    "default": self.default_horizon,
+                    "help": "[forecasting] samples it forecasts (also the gap between splits)",
+                },
+            ),
+            (
+                "--series",
+                {
+                    "help": "[forecasting] series identifier column when importing a multi-series CSV (e.g. store)",
+                },
             ),
         ):
             try:
-                parser.add_argument(flag, type=int, default=default, help=f"[forecasting] {text}")
+                parser.add_argument(flag, **kw)
             except argparse.ArgumentError:
                 pass
 
@@ -113,6 +146,17 @@ class ForecastingPlugin(ArrayPlugin):
         return 0.97 if ok else 0.0
 
     def prepare(self, args):
+        import zipfile
+
+        from ..cli_util import EXIT_DATA, command_line
+
+        if not zipfile.is_zipfile(args.data):
+            raise CliError(
+                f"{args.data!r} is not a .npz file; convert a time-series CSV using: "
+                + command_line("dlnet", "import", str(args.data), "--as", "forecasting"),
+                EXIT_DATA,
+                error_id="E-DATA-UNUSABLE",
+            )
         key = getattr(args, "x_key", None) or "series"
         asked = {k: getattr(args, k, None) for k in ("lookback", "horizon")}
         for k, v in asked.items():
@@ -133,7 +177,6 @@ class ForecastingPlugin(ArrayPlugin):
         return p
 
     def reference(self, data):
-        from sklearn.ensemble import RandomForestRegressor
         from sklearn.linear_model import Ridge
 
         pre = data["preprocess"]
@@ -142,7 +185,7 @@ class ForecastingPlugin(ArrayPlugin):
             {
                 "persistence": _Persistence(pre["mean"], pre["std"], pre["horizon"]),
                 "ridge": Ridge(),
-                "random_forest": RandomForestRegressor(100, n_jobs=1, random_state=0),
+                "random_forest": _forest(len(data["Xtr"]), math.prod(data["Xtr"].shape[1:])),
             },
         )
 

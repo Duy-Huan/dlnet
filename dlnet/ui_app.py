@@ -19,6 +19,11 @@ from .ui_mcp import McpProcess
 from .ui_state import UPLOAD_LIMIT, in_container, load_state, mcp_settings, save_state
 
 
+def _noise(row: dict) -> dict:
+    """The error of the validation score of a leaderboard row: what the pages show as ±."""
+    return {k: row.get(k) for k in ("val_std", "val_noise", "noise_source")}
+
+
 class App:
     """What the handlers share: the token, the open workspace and its Service, the MCP process."""
 
@@ -93,7 +98,8 @@ class App:
                     t = b["top_k"][0]
                     row.update(status=row["status"] if j is not None and j.status in ("running", "queued")
                                else "done", task=b.get("task"), metric=b.get("metric"), top1=t["name"],
-                               val=t.get("val_mean"), val_std=t.get("val_std"), n_runs=t.get("n_runs"),
+                               val=t.get("val_mean"), n_runs=t.get("n_runs"),
+                               **_noise(t),
                                test=(t.get("test") or {}).get("score"), papers=len(b.get("papers") or []),
                                budget=(b.get("budget") or {}).get("budget"))  # fmt: skip
             out.append(row)
@@ -197,13 +203,17 @@ class App:
 
     def command(self, name: str, values: dict) -> dict:
         """Run one CLI command (a form of the Commands page) as a job in the workspace."""
+        extra = None
+        if name == "plan" and isinstance(values, dict):  # the plan is read back from its file
+            save = values.get("save") or f"jobs/plan-{secrets.token_hex(8)}.json"
+            values, extra = {**values, "save": save}, {"plan": str(save)}
         line = cli_schema.argv(name, values)
         out = None
         if name in ("design", "unfold", "gan") and values.get("out"):
             with contextlib.suppress(service.ServiceError):
                 out = self.ws.path(str(values["out"]))
         j = self.svc.jobs.submit("cli" if name not in ("design", "plan") else name,
-                                 [*service.python(), *line], cwd=self.ws.root, out=out,
+                                 [*service.python(), *line], cwd=self.ws.root, out=out, extra=extra,
                                  title="dlnet " + " ".join(line)[:160])  # fmt: skip
         return {"job_id": j.id, "argv": ["dlnet", *line]}
 
@@ -247,7 +257,7 @@ class App:
                     rows.append({"run": run.name, "rank": t.get("rank"), "name": t["name"],
                                  "family": t.get("family") or (t.get("config") or {}).get("family"),
                                  "params": t.get("params"), "flops": t.get("flops"),
-                                 "val": t.get("val_mean"), "val_std": t.get("val_std"), "n_runs": t.get("n_runs"),
+                                 "val": t.get("val_mean"), **_noise(t), "n_runs": t.get("n_runs"),
                                  "test": (t.get("test") or {}).get("score"), "task": b.get("task"),
                                  "metric": b.get("metric"), "package": self.ws.rel(pkg) if pkg.is_dir() else None,
                                  "diagram": self.ws.rel(svg) if svg.exists() else None,

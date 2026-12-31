@@ -37,7 +37,7 @@ from torch.nn import functional as F
 from .core import op
 from .numeric import at_least_float32, normalize
 from .ops_next import RMSNorm, SwiGLU
-from .ops_seq import note_scan_flops
+from .ops_seq import constant_time_probe, note_scan_flops
 from .ops_seq2 import ShortConvolution, l2_norm
 
 DECAY_FLOOR = -0.6065306597126334  # RWKV-7: log decay in [-exp(-0.5), 0]
@@ -66,6 +66,7 @@ class GatedRMSNorm(nn.Module):
 # -------------------------------------------------------------------------- RWKV-7
 
 
+@constant_time_probe((2, 2, 2, 2, 2, 2), 2)
 def dplr_recurrence(q, k, v, alpha, beta, gk, scale=1.0):
     """fla dplr_recurrence: S <- S diag(exp(gk)) + k v^T + beta (alpha^T S); o = (scale q) S.
     All (B, H, L, D); returns (B, H, L, Dv)."""
@@ -212,6 +213,7 @@ class RWKV7Block(nn.Module):
 # --------------------------------------------------------------------- Kimi Delta Attention
 
 
+@constant_time_probe((1, 1, 1, 1, 1), 1)
 def recurrent_kda(q, k, v, g, beta):
     """fla naive_recurrent_kda: S <- S exp(g) (per key channel); S += beta k (v - k^T S)^T;
     o = (q / sqrt(d_k)) S. q, k, g (B, L, H, K); v (B, L, H, V); beta (B, L, H)."""
@@ -394,6 +396,7 @@ MAMBA3_FLOPS_PER_STATE = (
 )
 
 
+@constant_time_probe((1, 1, 1, 2, 2, 2, None, None, 1, None, 1), 1)
 def mamba3_recurrence(q, k, v, adt, dt, trap, q_bias, k_bias, angles, d_skip, z):
     """mamba3_siso_step_ref: trapezoidal update of S (headdim x state) with the previous and the
     current rotated key / value. q, k (B, L, H, N); v, z (B, L, H, P); adt, dt, trap (B, H, L);

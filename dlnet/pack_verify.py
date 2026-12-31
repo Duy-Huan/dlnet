@@ -613,6 +613,8 @@ def rebuilt_table(pack: dict, folder: Path) -> tuple[dict, dict, list[str], bool
         again = root / benchmark.DIR / safe
         again.mkdir(parents=True)
         shutil.copy2(folder / "benchmark" / "state.json", again / "state.json")
+        if (folder / "benchmark" / benchmark.SAMPLES).is_dir():
+            shutil.copytree(folder / "benchmark" / benchmark.SAMPLES, again / benchmark.SAMPLES)
         views = info["views"]
         ws = SimpleNamespace(root=root, rel=lambda path: str(Path(path).relative_to(root)))
         shim = SimpleNamespace(ws=ws, get=lambda tid: dict(views[tid]))

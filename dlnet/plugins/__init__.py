@@ -17,6 +17,8 @@ import numpy as np
 from .. import array_data, core, leakage, problem_spec
 from ..cli_util import EXIT_DATA, CliError
 
+RESTORATION_TASKS = ("denoising", "deblurring", "super_resolution")
+
 
 def _described(profile):
     """`profile` of every plugin ends with the ProblemSpec fields (dlnet/problem_spec.py)."""
@@ -37,6 +39,21 @@ def _described(profile):
     return wrapper
 
 
+def _keep_rows(plugin, data: dict, splits: list) -> None:
+    """`data["sample_rows"]`: which row of the file every validation and test sample is, for data that do
+    not say it themselves (`split`, `groups`, `units`). Splits that share rows (`--cv-splits`) are
+    then compared as what they are, one set of samples (dlnet/paired.py)."""
+    if any(data.get(k) for k in ("split", "groups", "units")) or len(splits) != 1:
+        return
+    _, va, te = splits[0]
+    if (len(va), len(te)) == (len(data["yva"]), len(data["yte"])):
+        data["sample_rows"] = {
+            "unit": plugin.split_unit.split(" (")[0] or "sample",
+            "val": va,
+            "test": te,
+        }
+
+
 def _checked(prepare):
     """`prepare` of every plugin reports duplicate samples that crossed the split (dlnet/leakage.py)
     and arrays that look like channels first."""
@@ -49,7 +66,20 @@ def _checked(prepare):
                 f"(it splits by {self.split_unit})",
                 error_id="E-OPTION-VALUE",
             )
-        data = leakage.check(prepare(self, args))
+        task = getattr(args, "task", None)
+        own = self.name == "image_restoration" or (self.name, task) == (
+            "hsi_sr",
+            "super_resolution",
+        )
+        if task in RESTORATION_TASKS and not own:
+            raise CliError(
+                f"--task {task} is for --plugin image_restoration, and this data was read as {self.name}: "
+                "add --plugin image_restoration",
+                error_id="E-OPTION-VALUE",
+            )
+        with core.recorded_splits() as splits:
+            data = leakage.check(prepare(self, args))
+        _keep_rows(self, data, splits)
         for note in filter(None, (array_data.layout_note(data), core.target_note(data))):
             print(f"[load] {note}")  # now: the list of warnings comes when the search is over
             data.setdefault("warnings", []).append(note)
@@ -94,6 +124,7 @@ class DomainPlugin:
     extra_files: ClassVar[dict[str, Path]] = {}  # other standalone files copied into each package
     train_template = ""
     test_template = ""
+    predict_template = ""  # predict.py of a package; empty: the common one (export.PREDICT_PY)
     metric_keys: tuple[str, ...] = ()  # metrics shown in the leaderboard
     # What `dlnet plugins` and doc/plugins.md print (generated from these, so they cannot drift):
     formats: tuple[str, ...] = ()  # file formats the plugin reads
@@ -170,6 +201,15 @@ class DomainPlugin:
             width,
         )
 
+    def back_projection_steps(self, data: dict) -> int:
+        """Super-resolution: the number of iterations the back-projection reference chose on validation."""
+        raise NotImplementedError
+
+    def with_start(self, cands: list[dict], prof: dict, seed: int) -> list[dict]:
+        """Networks that did not come from `generate` or `generate_zoo` (of the user, of the advisor), with
+        what this plugin draws for each of its own (super-resolution: the image it starts from)."""
+        return cands
+
     def default_cv_splits(self, args) -> int:
         """How many different splits rank the finalists when --cv-splits is not given."""
         return 1
@@ -187,6 +227,9 @@ ALIASES = {
     "reconstruction": "image_reconstruction",
     "super_resolution": "hsi_sr",
     "hsi_super_resolution": "hsi_sr",
+    "restoration": "image_restoration",
+    "denoising": "image_restoration",
+    "deblurring": "image_restoration",
 }
 
 
@@ -204,6 +247,7 @@ def _registry() -> dict[str, DomainPlugin]:
     from .forecasting import ForecastingPlugin
     from .hsi import HSIPlugin
     from .hsi_sr import HSISuperResolutionPlugin
+    from .image_restoration import ImageRestorationPlugin
     from .pointset import PointsetPlugin
     from .tabular import TabularPlugin
     from .text import TextPlugin
@@ -214,6 +258,7 @@ def _registry() -> dict[str, DomainPlugin]:
         TabularPlugin(),
         HSIPlugin(),
         HSISuperResolutionPlugin(),
+        ImageRestorationPlugin(),
         ImageClassificationPlugin(),
         ImageSegmentationPlugin(),
         ImageReconstructionPlugin(),
@@ -289,8 +334,8 @@ def route(path: str) -> DomainPlugin:
             hint = (f"{what} Arrays in the file: {', '.join(shapes)}. Name them "
                         "X and y (or pass --x-key/--y-key with --plugin image_classification / timeseries / "
                         "image_segmentation), and check that X and y have one row per sample.")  # fmt: skip
-        raise CliError(
-            f"cannot tell the data type of {path!r}; pass --plugin {sorted(_registry())}.{hint}",
-            error_id="E-PLUGIN-UNDETECTED",
-        )
+        from .. import importers
+
+        msg = importers.undetected_message(path)
+        raise CliError(f"{msg}{hint}", error_id="E-PLUGIN-UNDETECTED")
     return get_plugin(scored[0][1])

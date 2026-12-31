@@ -111,10 +111,21 @@ def prepare_input(meta, cfg, path, msi=None):
     if msi and not (t == "hsi_sr" and pre.get("fusion")):
         raise SystemExit("--msi is only for fusion packages (trained with --task fusion)")
     if t == "table":
-        import core
+        try:
+            from . import core
+        except ImportError:
+            import core  # type: ignore[no-redef]
 
         try:
-            X = core.load_features(path, pre["columns"], pre.get("target"))
+            if pre.get("time_column"):
+                try:
+                    from . import tabular_time
+                except ImportError:
+                    import tabular_time  # type: ignore[no-redef]
+
+                X = tabular_time.load_features_time(path, pre, core)
+            else:
+                X = core.load_features(path, pre["columns"], pre.get("target"))
         except ValueError as e:  # not a table: a binary file, an empty one, another encoding
             raise SystemExit(str(e) if str(path) in str(e) else f"{path}: {e}") from None
         if not len(X):
@@ -206,7 +217,7 @@ def prepare_input(meta, cfg, path, msi=None):
         keys = {**keys, "cube_key": None}
     if t == "hsi":
         return _hsi_patches(meta, path, keys)
-    if t == "hsi_sr":  # a LOW-resolution cube, cut into overlapping tiles of the training size
+    if t == "hsi_sr":  # a LOW-resolution cube: in one piece, or in overlapping windows
         import hsi_sr_data
 
         try:
@@ -215,12 +226,23 @@ def prepare_input(meta, cfg, path, msi=None):
                 raise SystemExit(
                     f"{path}: give one low-resolution cube (H, W, bands), got {len(cube)}"
                 )
+            count = getattr(hsi_sr_data, "count_invalid", None)  # not in a package before 2.20.0
+            if count and (bad := count(cube, pre)):
+                print(f"[note] {path}: {bad} value(s) are outside the range of the measurements in the training "
+                      "scene (fill, wrapped or saturated values): the output there means nothing")  # fmt: skip
             if pre.get("fusion"):
                 if not msi:
                     raise SystemExit("this is a fusion package: give the high-resolution multispectral "
                                      "image with --msi")  # fmt: skip
                 return hsi_sr_data.FusionTiles(cube[0], hsi_sr_data.load_msi(msi), pre)
             return hsi_sr_data.Tiles(cube[0], pre)
+        except (ValueError, OSError) as e:
+            raise SystemExit(str(e)) from None
+    if t == "restoration":  # degraded images of any size, large ones in overlapping tiles
+        import restoration_data
+
+        try:
+            return restoration_data.Images(restoration_data.read_input(path, keys, pre)[0], pre)
         except (ValueError, OSError) as e:
             raise SystemExit(str(e)) from None
     raise SystemExit(f"unknown preprocessing type {t!r}")
@@ -267,6 +289,21 @@ def diffusion_steps(meta, steps=None) -> int:
     return int(steps)
 
 
+def restore(model, meta, X, device="cpu", seed=0, steps=None):
+    """The restored images: whole when the network takes that size, else from overlapping windows of which
+    the inner part counts, the rule of the validation and test scores (`X.restore`, hsi_sr_data.py)."""
+
+    def run(windows):
+        if meta.get("diffusion"):
+            return sample_tiles(model, meta, windows.x, device, seed, steps, windows.batch)
+        return torch.cat([model(xb.to(device)).float().cpu() for xb in windows.x.split(windows.batch)])  # fmt: skip
+
+    try:
+        return X.restore(run)
+    except (RuntimeError, ValueError) as e:
+        raise SystemExit(f"the model failed on its training size {tuple(X[0].shape)}: {e}") from e
+
+
 def sample_tiles(model, meta, X, device="cpu", seed=0, steps=None, batch=16):
     """Super-resolved tiles of a diffusion package: DDIM sampling (dlnet/diffusion.py) conditioned
     on the bicubic-upsampled low-resolution tiles. The sampler has its own generator: the same
@@ -279,7 +316,7 @@ def sample_tiles(model, meta, X, device="cpu", seed=0, steps=None, batch=16):
     scale, outs = int(meta["preprocess"]["scale"]), []
     for i in range(0, len(X), batch):
         idx = torch.arange(i, min(i + batch, len(X)))
-        xb = (X[idx] if hasattr(X, "map_shape") else X[i : i + batch]).to(device)
+        xb = X[idx].to(device)
         cond = 2 * diffusion.upsample_condition(xb.float(), scale) - 1
         x = diffusion.ddim_sample(
             model, cond, sched, diffusion_steps(meta, steps), gen, **diffusion.sampler_args(cfg)
@@ -296,24 +333,22 @@ def predict(model, meta, X, batch=1024, device="cpu", seed=0, steps=None):
 
     classification: original class labels; regression: original target units; segmentation: a mask
     of original class values; reconstruction: images in the original intensity scale (N, C, H, W);
-    hsi: a class map (H, W); hsi_sr: the super-resolved cube (H * scale, W * scale, bands)."""
-    outs = []
-    if meta.get("diffusion"):
-        out = sample_tiles(model, meta, X, device, seed, steps)
-    else:
-        for i in range(0, len(X), batch):
-            idx = torch.arange(i, min(i + batch, len(X)))
-            xb = X[idx] if hasattr(X, "map_shape") else X[i : i + batch]
-            try:
-                outs.append(model(xb.to(device)).float().cpu())
-            except RuntimeError as e:  # most often samples of another size than in training
-                raise SystemExit(
-                    f"the model failed on samples of the shape {tuple(xb.shape[1:])}: {e}"
-                ) from e
-        out = torch.cat(outs)
+    hsi: a class map (H, W); hsi_sr: the super-resolved cube (H * scale, W * scale, bands);
+    image_restoration: the restored images (N, H * scale, W * scale, C)."""
     task = meta["task"]
-    if task == "super_resolution":  # the super-resolved cube (H * scale, W * scale, bands)
-        return X.stitch(out)
+    if task in ("super_resolution", "restoration"):
+        return restore(model, meta, X, device, seed, steps)
+    outs = []
+    for i in range(0, len(X), batch):
+        idx = torch.arange(i, min(i + batch, len(X)))
+        xb = X[idx] if hasattr(X, "map_shape") else X[i : i + batch]
+        try:
+            outs.append(model(xb.to(device)).float().cpu())
+        except RuntimeError as e:  # most often samples of another size than in training
+            raise SystemExit(
+                f"the model failed on samples of the shape {tuple(xb.shape[1:])}: {e}"
+            ) from e
+    out = torch.cat(outs)
     if task == "regression":
         return out.squeeze(-1).numpy() * meta["y_std"] + meta["y_mean"]
     if task == "reconstruction":

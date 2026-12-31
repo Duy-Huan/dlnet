@@ -14,12 +14,43 @@ MAX_EPOCHS = 5000  # epochs one train / trial / sweep trial / epoch budget may a
 S, I, B, N, O, A = (
     {"type": t} for t in ("string", "integer", "boolean", "number", "object", "array")
 )
+SR_OPTIONS = (
+    "sr_split",
+    "region_place",
+    "test_region",
+    "val_region",
+    "sr_stride",
+    "blur_sigma",
+    "blur_size",
+    "blur_sigma2",
+    "blur_angle",
+    "blur_length",
+    "noise",
+    "noise_sigma",
+    "noise_snr",
+    "valid_max",
+    "keep_invalid",
+    "msi_bands",
+    "msi_response",
+    "wavelengths",
+    "msi_noise_snr",
+    "sr_base",
+)  # fmt: skip  - options of hsi_sr and image_restoration that go to the command line as they are
+SR_SENSORS = (
+    "ikonos3",
+    "ikonos4",
+    "worldview2",
+    "worldview3",
+)  # hsi_sr_data.SENSORS, without importing torch
 DATA_ARGS = {
     "data": {**S, "description": "dataset file in the workspace, e.g. data/train.csv (.csv, .npz, .npy, .mat)"},
-    "plugin": {**S, "description": "force a plugin: tabular | image | timeseries | hsi | hsi_sr | segmentation | graph | recsys "
+    "plugin": {**S, "description": "force a plugin: tabular | image | timeseries | hsi | hsi_sr | image_restoration | segmentation | graph | recsys "
                "(default: detected from the file)"},
     "target": {**S, "description": "tabular: name of the target column"},
-    "task": {**S, "enum": ["auto", "classification", "regression", "multilabel"], "description": "default auto"},
+    "task": {**S, "enum": ["auto", "classification", "regression", "multilabel", "fusion",
+                               "denoising", "deblurring", "super_resolution"],
+             "description": "default auto; fusion: hsi_sr with a simulated multispectral image as second input; denoising, "
+             "deblurring, super_resolution: required by the plugin image_restoration"},
     "x_key": {**S, "description": "arrays (.npz): name of the inputs (default X)"},
     "y_key": {**S, "description": "arrays (.npz): name of the targets (default y)"},
     "gt": {**S, "description": "hyperspectral: ground-truth file (.mat / .npy) of the cube given as data"},
@@ -27,10 +58,45 @@ DATA_ARGS = {
     "gt_key": {**S, "description": "hyperspectral: variable name of the ground truth in its file"},
     "patch": {**I, "description": "hyperspectral: spatial patch size (default 9)"},
     "pca": {**I, "description": "hyperspectral: PCA components kept (default 30; 0 = all bands)"},
-    "split": {**S, "enum": ["auto", "pixel", "block"], "description": "hyperspectral: how train / test pixels are separated (auto: block when patch > 1)"},
-    "scale": {**I, "description": "hsi_sr: upsampling factor (default 2)"},
-    "sr_patch": {**I, "description": "hsi_sr: side of a high-resolution tile, a multiple of scale (default 32)"},
-    "degrade": {**S, "enum": ["bicubic", "gauss"], "description": "hsi_sr: how the low-resolution input is simulated"},
+    "split": {**S, "enum": ["auto", "disjoint", "pixel", "block"], "description": "hyperspectral: disjoint = every "
+              "class in all parts and no shared input pixel (honest); pixel = random, as many papers do, "
+              "optimistic when patch > 1; block = whole blocks (auto: disjoint when patch > 1, else pixel)"},
+    "train_per_class": {**I, "description": "hyperspectral: training pixels of every class (split disjoint or pixel)"},
+    "val_per_class": {**I, "description": "hyperspectral: validation pixels of every class (default: as train_per_class)"},
+    "small_classes": {**S, "enum": ["keep-train", "drop"], "description": "hyperspectral, split disjoint: a class too "
+                      "small for all three parts is only trained on, or left out"},
+    "split_file": {**S, "description": "hyperspectral: .mat / .npz of the workspace with the maps train and test "
+                   "(and val): class number per pixel, 0 = not used"},
+    "scale": {**I, "description": "hsi_sr, image_restoration: upsampling factor (default 2)"},
+    "sr_patch": {**I, "description": "hsi_sr, image_restoration: side of a (high-resolution) training patch, a multiple of scale (default 32)"},
+    "degrade": {**S, "enum": ["bicubic", "gauss", "moffat", "airy", "sinc", "lorentzian2", "kolmogorov", "parabolic", "aniso-gauss", "motion"],
+                "description": "hsi_sr, image_restoration: how the input is simulated (bicubic downscaling, or a blur with this kernel; deblurring needs a kernel)"},
+    "sr_split": {**S, "enum": ["auto", "region", "cube", "tile"], "description": "hsi_sr: region = fixed test and validation regions "
+                 "in each scene (default below 5 cubes), cube = whole cubes, tile = random tiles as before 2.20.0"},
+    "region_place": {**I, "description": "hsi_sr: 0 to 3, where the default regions lie; another place checks that a result does not depend on it"},
+    "test_region": {**S, "description": "hsi_sr: test region in pixels, 'row,col,height,width'"},
+    "val_region": {**S, "description": "hsi_sr: validation region in pixels, 'row,col,height,width'"},
+    "sr_stride": {**I, "description": "hsi_sr: distance between training patches, a multiple of scale (default half a patch with regions)"},
+    "blur_sigma": {**N, "description": "hsi_sr: width of the blur kernel in pixels, as a Gaussian sigma (default scale / 2)"},
+    "blur_size": {**I, "description": "hsi_sr: side of the kernel window, even for an even scale and odd for an odd one"},
+    "blur_sigma2": {**N, "description": "hsi_sr, degrade aniso-gauss: sigma across the main direction"},
+    "blur_angle": {**N, "description": "degrade aniso-gauss or motion: main direction in degrees (default 45)"},
+    "blur_length": {**N, "description": "degrade motion: length of the motion in pixels (default 9)"},
+    "noise": {**S, "enum": ["white", "per-band", "stripes", "deadlines", "impulse", "mixture"],
+              "description": "image_restoration: the noise that is added (default white; the others are for cubes)"},
+    "noise_sigma": {**S, "description": "image_restoration: standard deviation of the Gaussian noise on the 0-255 scale (default for "
+                    "denoising 25), or a list like 10,30,50,70 for noise per band"},
+    "noise_snr": {**N, "description": "hsi_sr, image_restoration: white noise on the input, SNR in dB per band (default: none)"},
+    "valid_max": {**N, "description": "hsi_sr: values above this are not measurements"},
+    "keep_invalid": {**B, "description": "hsi_sr: take fill, wrapped and saturated values as measurements"},
+    "msi_bands": {**I, "description": "hsi_sr, task fusion: channels of the simulated multispectral image (default 4)"},
+    "msi_response": {**S, "description": "hsi_sr, task fusion: ikonos3 | ikonos4 | worldview2 | worldview3 (they need wavelengths), or a "
+                     "file in the workspace with the matrix (channels x bands)"},
+    "wavelengths": {**S, "description": "hsi_sr, task fusion: file in the workspace with the wavelength of every band in nm"},
+    "sr_base": {**S, "enum": ["bicubic", "back-projection", "both"], "description": "hsi_sr, image_restoration with task "
+                "super_resolution: the image a network starts from: bicubic (default), iterative back-projection with the known "
+                "blur (often better without noise, can be worse with noise), or both (validation decides)"},
+    "msi_noise_snr": {**N, "description": "hsi_sr, task fusion: white noise on the multispectral image, SNR in dB"},
 }  # fmt: skip
 WAIT = {**N, "description": "seconds to wait for the job before returning its id instead of the result "
         "(poll with dlnet_job); keep it below your client's tool timeout"}  # fmt: skip
@@ -453,15 +519,22 @@ TOOLS = [
          "hsi), check (build your network and run one forward and backward pass on a real batch; each failure says what "
          "to change), start (the whole benchmark as ordinary trials; runs in the server, poll with show; the same call "
          "again goes on where a stopped one was, a changed file is reported and never mixed with old results), show "
-         "(progress + the table), export (benchmark.json, benchmark.md, benchmark.tex), cancel, list. The learning rate "
+         "(progress + the table), export (benchmark.json, benchmark.md, benchmark.tex), cancel, list. Many scenes, scales, blurs "
+         "or splits in one table: suite_template (a commented suite file), suite_check (reads every scene, a few timed steps of "
+         "every network, estimated time; trains nothing), suite_run (resumable; both are background jobs), suite_show, "
+         "suite_export (Markdown, CSV, LaTeX, provenance). The learning rate "
          "is searched the same way for every network on the validation score (lr_grid, a tuning seed that is not an "
          "evaluation seed); `lr` fixes yours only and the report says it is one-sided. The table gives mean and sd over "
          "the seeds, the paired difference to yours with Holm over all baselines, the words of the one verdict rule "
          "(better, worse, not distinguishable), parameters, FLOPs, seconds per epoch; a network that loses to a classical "
          "reference says so first. The test score is reported, never used to decide. Your file runs with the rights of "
          "this server: in sandbox mode it must be in models/, which a client cannot write.",
-         {"action": {**S, "enum": ["template", "check", "start", "show", "export", "cancel", "list"], "default": "list"},
-          "kind": {**S, "enum": ["tabular", "image", "series", "hsi"], "description": "template: the data kind"},
+         {"action": {**S, "enum": ["template", "check", "start", "show", "export", "cancel", "list",
+                                   "suite_template", "suite_check", "suite_run", "suite_show", "suite_export"], "default": "list"},
+          "kind": {**S, "enum": ["tabular", "image", "series", "hsi", "hsi-sr"], "description": "template: the data kind; suite_template: hsi-sr or hsi"},
+          "suite": {**S, "description": "suite_check, suite_run: the suite file (.yaml or .json); suite_show, suite_export: the name of the suite"},
+          "tables": {**S, "enum": ["metric", "scene"], "description": "suite_show, suite_export: one table per metric (default) or per scene"},
+          "wait": {**WAIT, "default": 45},
           "model": {**A, "items": S, "description": "check, start: FILE.py:Name (in models/ in sandbox mode); the first is the one compared with"},
           "model_arg": {**A, "items": S, "description": "key=value or Name:key=value for the arguments your class or function declares"},
           "against": {**A, "items": S, "description": "a run folder of dlnet_design or a package folder; repeat for several"},
@@ -469,10 +542,12 @@ TOOLS = [
           "epochs": {**I, "description": "epochs of EVERY network (default: the recipe of the first baseline)"},
           "seeds": {**I, "default": 5, "description": "seeds per network, at least 3"},
           "lr": {"type": "number", "description": "start: fix the learning rate of YOUR network (the baselines are still searched)"},
-          "lr_grid": {**A, "items": {"type": "number"}, "description": "start: learning rates every network is tried at"},
+          "lr_grid": {**A, "items": {"type": "number"}, "description": "start: learning rates every network is tried at (one rate = no search)"},
           "tune": {**B, "default": True, "description": "start: false = no search, each network keeps its recipe's rate"},
           "wd": {"type": "number"}, "batch": I,
           "name": {**S, "description": "start: benchmark name (default: made from the settings, so the same call goes on)"},
+          "sr_base": {**S, "enum": ["bicubic", "back-projection"], "description": "check, start: super-resolution: the image every "
+                      "network starts from (default: each baseline as designed, yours like the first one)"},
           "benchmark": {**S, "description": "show, export, cancel: the benchmark name"}}, [], RW),
     tool("dlnet_predict", "Predict with a trained baseline",
          "Run the package's predict.py on new data (same columns / shape as the training data, labels not "

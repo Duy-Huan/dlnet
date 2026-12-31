@@ -1177,6 +1177,146 @@ SPEC: dict[str, tuple[str, object]] = {
         "reason",
         "found by the 2.19.1 bug hunt in dlnet/chat/runner.py; no row on the installed product covers it yet, unit test in test_regression.py",
     ),
+    "BUG-328": (
+        "reason",
+        "one pair of trials in 65536 of the same second; no row can provoke it, unit test in test_regression.py",
+    ),
+    "BUG-329": (
+        "reason",
+        "the numbers of one GPU design on Pavia University decide it; no row on the installed product can repeat them, unit test in test_regression.py",
+    ),
+    "BUG-330": (
+        "reason",
+        "found by the review of 2.19.2 in dlnet/benchmark_stats.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-331": (
+        "reason",
+        "found by the review of 2.19.2 in dlnet/hsi_data.py; no row on the installed product counts the classes of the split yet, unit test in test_regression.py",
+    ),
+    "BUG-332": (
+        "reason",
+        "found by the survey of 2.19.2 in dlnet/plugins; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-333": (
+        "reason",
+        "needs a scene with invalid values (KSC, 57 MB, is not in the repository); unit test on a synthetic scene in test_regression.py",
+    ),
+    "BUG-334": (
+        "reason",
+        "found by the survey of 2.19.2 in dlnet/plugins/tabular.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-335": (
+        "reason",
+        "found while BUG-331 was fixed, in dlnet/hsi_data.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-336": (
+        "reason",
+        "needs a scene with wrapped negative numbers (KSC, 57 MB, is not in the repository); unit test on a synthetic scene in test_regression.py",
+    ),
+    "BUG-337": (
+        "reason",
+        "the time of the stages before the search on the installed product varies with the machine; the unit test in test_regression.py counts the operations",
+    ),
+    "BUG-338": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-339": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-340": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-341": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-342": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-343": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-344": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-345": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-346": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-347": (
+        "reason",
+        "the time of the references on the installed product varies with the machine; the unit test in test_regression.py checks that the fits overlap",
+    ),
+    "BUG-348": (
+        "reason",
+        "found by the coverage run before 2.21.0 in dlnet/importers/tables.py; no row on the installed product covers it yet, unit test in test_regression.py",
+    ),
+    "BUG-349": (
+        "reason",
+        "the scores of the installed product cannot be compared with a known value on any scene; unit tests against the region in one piece in test_regression.py",
+    ),
+    "BUG-350": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-351": (
+        "reason",
+        "needs a CUDA GPU, which the machines of the matrix do not have; unit test with a kernel on another device in test_regression.py",
+    ),
+    "BUG-352": (
+        "reason",
+        "in the training script of the hsi-sr project template; no row on the installed product trains it with a motion blur, unit test in test_regression.py",
+    ),
+    "BUG-353": (
+        "reason",
+        "needs a CUDA GPU, which the machines of the matrix do not have; the unit test in test_regression.py uses a network whose first step is slow",
+    ),
+    "BUG-354": (
+        "reason",
+        "what a figure looks like at its edge; the rows check that a figure is written, not where its text ends, unit test in test_regression.py",
+    ),
+    "BUG-357": (
+        "reason",
+        "a fusion design of a cube with 200 bands takes minutes on the machines of the matrix; unit tests in test_regression.py",
+    ),
+    "BUG-360": (
+        "reason",
+        "needs a file in the layout MATLAB 7.3 writes, which the rows do not make; unit tests in test_regression.py",
+    ),
+    "BUG-361": (
+        "reason",
+        "needs a finished benchmark whose trainings are deleted, minutes on the machines of the matrix; unit tests in test_regression.py",
+    ),
+    "BUG-362": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-363": (
+        "reason",
+        "needs a run whose finalists differ on every sample and have one training, which no row makes on purpose; unit test in test_regression.py",
+    ),
+    "BUG-364": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
+    "BUG-365": (
+        "reason",
+        "one warning inside the report of the gate, which no row reads; unit test in test_regression.py",
+    ),
+    "BUG-366": (
+        "reason",
+        "needs a baseline that was finished on dev and not merged, which no row leaves behind; unit test in test_regression.py",
+    ),
     "BUG-058": ("rows", ["S8"]),
 }
 

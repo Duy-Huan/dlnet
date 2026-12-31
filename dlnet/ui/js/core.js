@@ -15,9 +15,11 @@ export function store(key, value) {
   return null;
 }
 
+/** The text of a key. "{n}" is replaced by the parameter, "{n|run|runs}" by the word for that number. */
 export function t(key, params) {
   let s = S.dict[key];
   if (s === undefined) return key;
+  if (params) s = s.replace(/\{(\w+)\|([^|}]*)\|([^}]*)\}/g, (_, k, one, many) => (Number(params[k]) === 1 ? one : many));
   if (params) for (const k of Object.keys(params)) s = s.split("{" + k + "}").join(String(params[k]));
   return s;
 }

@@ -220,6 +220,7 @@ def _fake_runs(psnr_d, psnr_b, sam_d=1.0, sam_b=1.0):
         run_cost=0.0,
         failed=None,
         ran=None,
+        samples=None,
     ):
         scores, sam = (psnr_d, sam_d) if cfg.get("diffusion") else (psnr_b, sam_b)
         if ran is not None:
@@ -424,7 +425,7 @@ def test_an_exported_diffusion_package_stands_alone_and_repeats_with_the_seed(tm
                                          check=False, **k)  # fmt: skip
     r = run("-m", "pytest", "-q", "-p", "no:cacheprovider", "tests")
     assert r.returncode == 0, r.stdout[-800:]
-    env = {**os.environ, "OMP_NUM_THREADS": "1"}
+    env = {**os.environ, "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
     r = run(
         "train.py", "--data", str(tmp_path / "scene.npz"), "--epochs", "2", "--seed", "0", env=env
     )
@@ -502,7 +503,7 @@ def test_the_generated_notebook_trains_and_reloads_a_diffusion_package(tmp_path,
 
     assert cli.main(_design_argv(tmp_path)) == 0
     out = tmp_path / "o"
-    assert '"hsi_sr_data", "diffusion")' in notebook.baselines.HELPERS  # one package at a time
+    assert '"diffusion")' in notebook.baselines.HELPERS  # one package at a time
     code = notebook.script(out / "baselines.ipynb").replace("EPOCHS = None", "EPOCHS = 2")
     run = tmp_path / "run.py"
     run.write_text(

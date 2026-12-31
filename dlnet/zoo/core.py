@@ -456,6 +456,18 @@ def check(spec, kind: str, dims) -> dict:
     return {"params": sum(p.numel() for p in m.parameters()), "kind": k, "dims": d}
 
 
+def start(base: dict, head: str) -> nn.Module:
+    """The module that makes the image a super-resolution network starts from (`Head`), from the part `base`
+    of a config: {"kind": "back-projection", "steps", "degradation", "blur"}."""
+    try:
+        from ..hsi_sr_ref import BackProjection
+    except ImportError:  # pragma: no cover - an exported package with zoo/ (tested in a subprocess)
+        from sr_base import BackProjection  # type: ignore[no-redef]
+    if not head.startswith("sr"):
+        raise ValueError(f"an image to start from needs a super-resolution head, not {head!r}")
+    return BackProjection(int(head[2:]), base["steps"], base["degradation"], base["blur"] or None)
+
+
 def build_model(cfg: dict, in_dim=None, out_dim=None) -> nn.Module:
     """Model of a candidate {"spec": ..., "input": {"kind", "dims"}, "head": "cls|dense", ...}.
     `task` is read by the `ensemble` head only (`Head`)."""
@@ -468,10 +480,12 @@ def build_model(cfg: dict, in_dim=None, out_dim=None) -> nn.Module:
     ):
         raise ValueError("a super-resolution body must keep the spatial size of its input")
     # only an ensemble head needs the task: the members are combined differently for each one
-    task = {"task": cfg.get("task")} if cfg.get("head") == "ensemble" else {}
+    more = {"task": cfg.get("task")} if cfg.get("head") == "ensemble" else {}
+    if cfg.get("base"):
+        more["base"] = start(cfg["base"], str(cfg.get("head", "")))
     head = Head(
         kind, dims, out_dim or cfg["out_dim"], cfg.get("head", "cls"), cfg.get("dropout", 0.0),
-        **task,
+        **more,
     )  # fmt: skip
     return ZooNet(body, head, inp["dims"], cfg.get("beta", 1e-3))
 

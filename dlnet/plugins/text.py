@@ -67,6 +67,17 @@ class TextPlugin(GroupedPlugin):
         return 0.97 if ok else 0.0
 
     def prepare(self, args):
+        import zipfile
+
+        from ..cli_util import EXIT_DATA, CliError, command_line
+
+        if not zipfile.is_zipfile(args.data):
+            raise CliError(
+                f"{args.data!r} is not a .npz file; convert a CSV with text and labels using: "
+                + command_line("dlnet", "import", str(args.data), "--as", "text"),
+                EXIT_DATA,
+                error_id="E-DATA-UNUSABLE",
+            )
         keys = self._files(args.data)[0]
         x_key = getattr(args, "x_key", None) or ("text" if "text" in keys else "tokens")
         y_key = getattr(args, "y_key", None)

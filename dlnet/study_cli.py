@@ -184,7 +184,9 @@ def run(args) -> int:
             name = _one(args, "study name")
             if act == "show":
                 g = st.get(name)
-                _out(args, g, study_stats.markdown(g["study"], g["analysis"]))
+                _out(
+                    args, g, study_stats.markdown(g["study"], g["analysis"]) + study.deleted_note(g)
+                )
             elif act == "export":
                 files = st.export(name)
                 _out(args, files, "\n".join(files.values()))
