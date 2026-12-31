@@ -100,19 +100,19 @@ function warningList(warnings) {
     h("ul", {}, warnings.map((w) => h("li", {}, w))));
 }
 
-/** The gap of ranks 2-3 to #1 against the noise (from leaderboard.json), plus what the explain tool says. */
+/** What the explain tool says: ranks 2-3 against #1 by the rule of the groups, and why #1 is first. */
 function whyCard(b, ex) {
   const rows = b.top_k;
   const top = rows[0];
   const facts = (ex && ex.facts) || {};
   const lines = rows.slice(1, 3).map((r) => {
-    const gap = Math.abs(top.val_mean - r.val_mean);
-    const noise = Math.max(top.val_noise || 0, r.val_noise || 0);
     const same = r.group === top.group;
+    const x = (facts.against_top1 || []).find((y) => y.rank === r.rank);
     return h("li", {}, h("span", { class: "mono" }, "#" + r.rank + " " + r.name), " ",
-      t("run.why.gap", { g: fmt(gap, 4), n: fmt(noise, 4) }), " ",
+      x ? t("run.why.gap", { g: fmt(x.gap, 4), n: fmt(x.noise, 4) }) : null, " ",
       h("span", { class: same ? "tag warn-tag" : "tag ok-tag" }, same ? t("run.why.same") : t("run.why.clear")),
-      r.vs_top1 ? h("span", { class: "sub" }, pairedText(r.vs_top1)) : null);
+      r.vs_top1 ? h("span", { class: "sub" }, pairedText(r.vs_top1)) : null,
+      x && x.why ? h("p", { class: "hint" }, t("run.why.because", { why: x.why })) : null);
   });
   const kids = [h("h2", {}, t("run.why.title"))];
   if (ex && ex.statements && ex.statements[0]) kids.push(h("p", {}, ex.statements[0]));

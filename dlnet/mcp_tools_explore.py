@@ -9,30 +9,48 @@ from . import paired, service
 from .mcp_util import _pm
 from .service import ServiceError
 
+ONCE = ("the samples agree on the order, but one of the two was trained only once, so another training may change it: "
+        "repeat the design with --seeds 3 or a larger --budget")  # fmt: skip
+SPREAD = "the samples agree on the order, but the gap is not larger than the spread between the trainings"
+BETWEEN = "a design ranked between the two cannot be told apart from its neighbours"
+
+
+def _apart(upper: dict, lower: dict, res: dict | None) -> dict:
+    """How two rows of a leaderboard compare by the rule of their groups (`search.told_apart`): the gap, the noise
+    it was held against, and why they share a group although the samples (`res`) agree on an order."""
+    # `val_adjusted`: the score behind the order when the models ran on different splits
+    a, b = (r.get("val_adjusted", r["val_mean"]) for r in (upper, lower))
+    gap, once = round(abs(a - b), 5), min(upper.get("n_runs", 1), lower.get("n_runs", 1)) < 2
+    key = "val_noise" if res is None or once else "val_std"
+    noise = max(upper.get(key) or 0, lower.get(key) or 0)
+    same, why = upper.get("group") == lower.get("group"), None
+    if same and paired.side(res) in ("better", "worse"):
+        why = ONCE if once else SPREAD if gap <= noise else BETWEEN
+    return {"gap": gap, "noise": noise, "same_group": same, "why": why}
+
 
 def _explain_neighbours(row: dict, rows: list, facts: dict, st: list) -> None:
-    """The ranks directly above and below: the gap, the noise and whether they share a group."""
-    rk = row["rank"]
+    """The ranks directly above and below: the gap, the noise and whether they share a group. Also every row
+    against the first one, for the page of the run."""
+    rk, top = row["rank"], rows[0]
+    facts["against_top1"] = [{"rank": r["rank"], "name": r["name"], **_apart(top, r, r.get("vs_top1"))}
+                             for r in rows[1:]]  # fmt: skip
     for other in rows:
         if abs(other["rank"] - rk) != 1:
             continue
         rel = "above" if other["rank"] < rk else "below"
-        # `val_adjusted`: the score behind the order when the models ran on different splits
-        a, b = (r.get("val_adjusted", r["val_mean"]) for r in (other, row))
-        gap = round(abs(a - b), 5)
-        noise = max(row.get("val_noise") or 0, other.get("val_noise") or 0)
-        same = other.get("group") == row.get("group")
-        lower = row if other["rank"] < rk else other
+        lower, upper = (row, other) if other["rank"] < rk else (other, row)
         res = lower.get(
             "vs_above"
         )  # the lower-ranked one minus the one above it, on the same samples
+        gap, noise, same, why = _apart(upper, lower, res).values()
         facts[f"{rel}_neighbour"] = {"name": other["name"], "val_mean": other["val_mean"], "gap": gap,
                                      "noise": noise, "same_group": same, "paired": res}  # fmt: skip
         if res:
             st.append(
                 f"{other['name']} ({rel}) has validation {other['val_mean']}: a gap of {gap}. On the same "
                 f"validation samples {lower['name']} minus the one above it is {paired.words(res)}; "
-                + ("same indistinguishable group (the order between them is not significant)." if same
+                + (f"same indistinguishable group ({why or 'the order between them is not significant'})." if same
                    else "a different group (the scores can be told apart).")
             )  # fmt: skip
             continue

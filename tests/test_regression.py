@@ -19297,3 +19297,41 @@ def test_bug_362_new_design_does_not_call_bands_classes_and_marks_an_old_picture
     assert "outdated(false)" in change  # also when the question fails
     css = (Path(__file__).parents[1] / "dlnet/ui/app.css").read_text(encoding="utf-8")
     assert '.task-parts[aria-busy="true"] { opacity: .5; }' in css
+
+
+@pytest.mark.regression
+def test_bug_363_a_design_behind_on_every_sample_says_why_it_is_in_the_same_group():
+    """Was: "behind by 0.1857 (noise 0.9711): cannot be told apart from #1; -0.1900 (95 % interval -0.3537 to
+    -0.1027)": the reason, a single training, was not said. And "clearly behind" stood next to the error of one
+    score, which had not decided it."""
+    from dlnet import mcp_tools_explore as ex
+
+    worse = {"diff": -0.19, "low": -0.3537, "high": -0.1027, "reliable": True, "level": 0.95, "better_on": 4,
+             "worse_on": 36, "equal_on": 0, "samples": 40, "units": 40, "unit": "region tile"}  # fmt: skip
+    top = {"rank": 1, "name": "a", "val_mean": 29.33, "val_noise": 0.97, "val_std": 0.004, "n_runs": 3, "group": 0}  # fmt: skip
+    low = {**top, "rank": 2, "name": "b", "val_mean": 29.14, "n_runs": 1, "vs_top1": worse, "vs_above": worse}  # fmt: skip
+
+    def facts(*rows):
+        got: dict = {}
+        said: list = []
+        ex._explain_neighbours(rows[0], list(rows), got, said)
+        return got["against_top1"], " ".join(said)
+
+    (row,), said = facts(top, low)
+    assert row["same_group"] and row["noise"] == 0.97 and "trained only once" in row["why"]
+    assert row["why"] in said and "--seeds" in said
+    (row,), _ = facts(top, {**low, "n_runs": 3, "val_std": 0.3})
+    assert row["noise"] == 0.3 and "spread between the trainings" in row["why"]
+    (row,), _ = facts(
+        top, {**low, "n_runs": 3, "group": 1}
+    )  # told apart: by the spread, not by 0.97
+    assert row == {"rank": 2, "name": "b", "gap": 0.19, "noise": 0.004, "same_group": False, "why": None}  # fmt: skip
+    (_, third), _ = facts(top, {**low, "n_runs": 3}, {**low, "rank": 3, "name": "c", "n_runs": 3})
+    assert (
+        "between" in third["why"]
+    )  # neither neighbour of the one between them is told apart from it
+    # the interval holds 0, or an older run has none: nothing to explain
+    (row,), said = facts(top, {**low, "vs_top1": {**worse, "high": 0.1}, "vs_above": None})
+    assert row["why"] is None and row["noise"] == 0.97 and "same indistinguishable group" in said
+    page = _js("pages/run.js", "function whyCard", "async function loadExplain")
+    assert "facts.against_top1" in page and "x.why" in page and "val_noise || 0" not in page
