@@ -507,8 +507,10 @@ def _describe(info: dict, pre: dict, sigma, eight_bit: bool, asked: int) -> list
 def from_config(path, keys: dict, dc: dict, seed: int) -> dict:
     """The data of a package from the `data` part of its config.yaml."""
     clean, degraded, groups = read(path, keys)
-    return build(clean, degraded, task=dc["task"], scale=dc["scale"], patch=dc["patch"], seed=seed, groups=groups,
-                 **dc["protocol"])  # fmt: skip
+    d = build(clean, degraded, task=dc["task"], scale=dc["scale"], patch=dc["patch"], seed=seed, groups=groups,
+              **dc["protocol"])  # fmt: skip
+    d["wavelengths"] = D.known_wavelengths(path, d["out_dim"])
+    return d
 
 
 # ------------------------------------------------------------------------------------ metrics

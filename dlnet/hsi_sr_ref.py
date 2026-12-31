@@ -119,4 +119,5 @@ def iterative_back_projection(
            "te": metrics(data["y_raw"]["te"], chosen["te"], scale), "seconds": round(time.time() - t0, 2)}  # fmt: skip
     if record is not None:
         out["samples"] = {part: record(part, estimate) for part, estimate in chosen.items()}
+        out["pred"] = chosen["te"]  # of the test part (dlnet/view.py)
     return out

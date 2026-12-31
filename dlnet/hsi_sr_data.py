@@ -210,6 +210,27 @@ def data_wavelengths(path: str, bands: int) -> np.ndarray | None:
     return load_wavelengths(path, bands)
 
 
+def known_wavelengths(path, bands: int, file=None) -> list[float] | None:
+    """The wavelengths for the axis of a spectrum: from `file` (--wavelengths), else the array `wavelengths` of
+    the data file, which is the only one read; None when there is none, or not one per band."""
+    try:
+        if file:
+            return load_wavelengths(file, bands).tolist()
+        names, p = ("wavelengths", "wavelength"), str(path).lower()
+        found: dict = {}
+        if p.endswith(".mat"):
+            from scipy.io import loadmat
+
+            found = loadmat(path, variable_names=names)
+        elif p.endswith(".npz"):
+            with np.load(path) as z:
+                found = {n: z[n] for n in names if n in z.files}
+        waves = next((np.asarray(found[n], dtype=float).ravel() for n in names if n in found), None)
+    except (OSError, ValueError, TypeError, NotImplementedError):
+        return None
+    return waves.tolist() if waves is not None and len(waves) == bands else None
+
+
 def load_msi(path: str, key: str | None = None) -> np.ndarray:
     """(H, W, m) float32: the multispectral image of a fusion input (one cube)."""
     msi = load(path, key)
@@ -1112,9 +1133,11 @@ def from_config(path: str, cube_key: str | None, dc: dict, seed: int) -> dict:
     """The data of a package from the `data` part of its config.yaml. One without `protocol` (before
     2.20.0) gives the split and the values of that time."""
     protocol = dc.get("protocol", {})
-    return build(load(path, cube_key, nan_ok=bool(protocol)), scale=dc["scale"], patch=dc["patch"], seed=seed,
-                 degradation=dc["degradation"],
-                 **{k: dc[k] for k in ("task", "msi_bands", "response") if k in dc}, **protocol)  # fmt: skip
+    d = build(load(path, cube_key, nan_ok=bool(protocol)), scale=dc["scale"], patch=dc["patch"], seed=seed,
+              degradation=dc["degradation"],
+              **{k: dc[k] for k in ("task", "msi_bands", "response") if k in dc}, **protocol)  # fmt: skip
+    d["wavelengths"] = known_wavelengths(path, d["out_dim"])
+    return d
 
 
 # ----------------------------------------------------------------------------- prediction

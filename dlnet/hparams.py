@@ -263,13 +263,15 @@ def refine(results, data, build_fn, deadline, epochs_recipe=100, log=print, fold
         cand = {**cfg, "lr": est["lr"], "batch": est["batch"], "wd": est["wd"]}
         ran: list = []
         kept: list = []
+        shown: list = []
         vals, tests, _, _ = eval_runs(
             cand, folds, build_fn, r["epochs"], r["n_seeds"], deadline, cache=cache,
             run_cost=_refine_cost(r, data)[1] / max(r["n_seeds"], 1), ran=ran, samples=kept,
+            pictures=shown,
         )  # fmt: skip
         if not vals:  # every run with the proposal failed: keep the searched values
             continue
-        new = summarize(vals, tests, ran, len(folds), kept)
+        new = summarize(vals, tests, ran, len(folds), kept, shown)
         if new["runs"]["run"] != (r.get("runs") or new["runs"])["run"]:
             r["hparams"]["skipped"] = "fewer runs"  # other seeds and splits: no comparison
             continue

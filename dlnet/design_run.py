@@ -483,11 +483,14 @@ def _load_and_profile(run: _Run) -> None:
 
 
 def _reference(run: _Run) -> None:
-    from . import clock, export
+    from . import clock, export, view
 
+    args = run.args
     clock.stage("reference")
     log("[reference] classical baselines on the same split(s)")
-    run.ref = export.mean_reference([run.plugin.reference(f) for f in run.folds])
+    rows = [run.plugin.reference(f) for f in run.folds]
+    view.start(run.data, rows, args.topk, args.view_mb)
+    run.ref = export.mean_reference(rows)
     for r in run.ref:
         log(f"[reference] {r['name']:<26} val={jsonsafe.score_text(r['va']['score'])}")
 
@@ -1268,6 +1271,10 @@ def _design(args, n_threads, result: dict) -> int:
     top_ep = results[0]["epochs"]
     entries = [(r["cfg"], r["val_mean"]) for r in results if r["epochs"] == top_ep]
     chosen = search.select_topk(results, args.topk)
+    if run.cache:
+        run.cache.keep_pictures(
+            {run.cache.key(r["cfg"], run.folds[0], 0, r["epochs"]) for r in chosen}
+        )
     if getattr(args, "final_share", 0.0) > 0:
         clock.stage("final_retrain")
         _final_retrain(run, chosen, _per_model_epochs(run, chosen), export.RECIPE_EPOCHS)

@@ -597,6 +597,35 @@ def _class_pixels(gt, classes, y, s) -> list[dict]:
 
 # ------------------------------------------------------------------------ split files
 
+def class_names(classes, path, gt_path=None) -> dict[str, str] | None:
+    """{class number: name} from an array `class_names` or `label_names` of the ground-truth file or of the
+    data file: one name per class, or one more when 0 (unlabelled) has a name too. None without them."""
+    keys = ("class_names", "label_names")
+    for p in (gt_path, path):
+        found: dict = {}
+        try:
+            if str(p).lower().endswith(".mat"):
+                from scipy.io import loadmat
+
+                found = loadmat(p, variable_names=keys)
+            elif str(p).lower().endswith(".npz"):
+                with np.load(p) as z:
+                    found = {k: z[k] for k in keys if k in z.files}
+        except (OSError, ValueError, TypeError, NotImplementedError):
+            continue
+        for k in keys:
+            names = [_text(v) for v in np.asarray(found.get(k, [])).ravel()]
+            if len(names) in (len(classes), len(classes) + 1):
+                names = names[len(names) - len(classes) :]
+                return {str(c): n for c, n in zip(classes, names, strict=True)}
+    return None
+
+
+def _text(name) -> str:
+    """A name out of a cell of a .mat file or an array of strings."""
+    return str(name.ravel()[0] if isinstance(name, np.ndarray) and name.size else name).strip()
+
+
 NAMES = {  # the names of the maps in a split file; the others are those of published masks
     "train": ("train", "TR", "train_gt", "TRLabel"),
     "test": ("test", "TE", "test_gt", "TSLabel"),
@@ -881,6 +910,7 @@ def build(cube, gt, split="pixel", seed=0, patch=9, pca=30, frac=None, block=16,
         d["y_raw"][name] = y[m].astype(np.int64)
         d["Xnp"][name] = cube_t[r[m], c[m]]
     info.update(
+        cube_shape=list(cube.shape),
         bands=int(B),
         pca_components=int(k),
         n_train=int(tr.sum()),
@@ -909,7 +939,9 @@ def rebuild(cube, gt, cfg: dict) -> dict:
     new = {k: dc[k] for k in ("per_class", "small") if k in dc}
     if "parts" in dc:
         new["masks"] = _unpack_parts(dc["parts"], gt)
-    return build(
+    d = build(
         cube, gt, split=dc["split"], seed=cfg["split_seed"], patch=dc["patch"], pca=dc["pca"],
         frac=dc["frac"], block=dc["block"], **new,
     )  # fmt: skip
+    d["class_names"] = dc.get("class_names")
+    return d

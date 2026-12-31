@@ -204,7 +204,7 @@ def _paper(args) -> int:
 
 
 def _data_options(d) -> None:
-    from .cli_util import env_default
+    from .cli_util import env_default, not_negative
 
     g = d.add_argument_group("Data")
     g.add_argument(
@@ -227,6 +227,9 @@ def _data_options(d) -> None:
     g.add_argument("-o", "--out", default=env_default("DLNET_OUT", "dlnet_out"),
                    help="output folder: leaderboard + one package per baseline (env DLNET_OUT)")  # fmt: skip
     g.add_argument("--no-cache", action="store_true", help="do not reuse finished runs of --out")
+    g.add_argument("--view-mb", type=not_negative, default=env_default("DLNET_VIEW_MB", "25"),
+                   help="[hsi, hsi_sr, image_restoration] MB of pictures of the test region to keep in --out, for "
+                        "the run page; a larger region is cut to its middle; 0 = none (env DLNET_VIEW_MB)")  # fmt: skip
     g.add_argument("--json", action="store_true",
                    help="print the result as JSON on stdout (progress goes to stderr)")  # fmt: skip
 

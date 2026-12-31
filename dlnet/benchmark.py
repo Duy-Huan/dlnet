@@ -43,7 +43,7 @@ LR_GRID = (0.0003, 0.001, 0.003)
 HP_KEYS = tuple(k for k in study.HP_KEYS if k != "lr")  # the learning rate is decided per network
 # files of a baseline a benchmark does not train with: its own core.py takes their place
 # (`bm.make_baseline_package`), and a promoted sweep is not the recipe of the design (`bm.SKIP`)
-NOT_USED = ("core.py", "mlflow_log.py", "bench_measure.py", "best_hparams.json")
+NOT_USED = ("core.py", "view_keep.py", "mlflow_log.py", "bench_measure.py", "best_hparams.json")
 KEYED = "baselines_in_key"  # in the state of a benchmark whose key holds the files of its baselines
 SAMPLES = "samples"  # folder with what the classical references (<id>.npz) did on every sample
 METRIC = "validation score (higher is better)"
