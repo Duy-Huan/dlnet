@@ -482,6 +482,31 @@ def test_the_picture_shows_the_scene_the_unused_part_and_pixels_without_data(ws)
     assert "test region" in r["picture"]["alt"].lower() and "rows" in r["picture"]["alt"]
 
 
+def test_a_block_that_is_spoiled_is_not_counted_in_its_box(ws):
+    cube = scene()
+    save_scene(ws.data, gt=False)
+    values = {"plugin": "hsi_sr", "sr_patch": 8}
+    clean = ui_tasks.parts(ws, {"values": {"data": "data/PaviaU.mat", **values}})
+    box = next(b for b in clean["picture"]["boxes"] if b["part"] == "test")
+    cube[box["row"] : box["row"] + 8, box["col"] : box["col"] + 8] = np.nan
+    io_mat.savemat(ws.data / "s.mat", {"cube": cube})
+    r = ui_tasks.parts(ws, {"values": {"data": "data/s.mat", **values}})
+    notes = {x["id"]: x["note"] for x in r["picture"]["legend"]}
+    assert notes["test"].endswith("what is not striped in the box")
+    assert (
+        notes["val"].endswith(", the box") and "patches with pixels without data" in notes["unused"]
+    )
+    n = r["counts"][2]["n"]  # its neighbours go too when the blur reaches the missing pixels
+    assert 0 < n < clean["counts"][2]["n"] and notes["test"].startswith(f"{n * 64:,} pixels")
+
+
+def test_a_clean_scene_says_what_the_stripes_are(ws):
+    save_scene(ws.data, gt=False)
+    r = ui_tasks.parts(ws, {"values": {"data": "data/PaviaU.mat", "plugin": "hsi_sr", "sr_patch": 8}})  # fmt: skip
+    notes = {x["id"]: x["note"] for x in r["picture"]["legend"]}
+    assert notes["test"].endswith("the box") and "without data" not in notes["unused"]
+
+
 def test_a_class_that_has_no_pixels_in_a_part_is_said(ws):
     gt = labels()
     gt[0, 0] = 9  # one pixel: it can only be trained on

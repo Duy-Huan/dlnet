@@ -32,6 +32,7 @@ KEEP = 16  # answers that are kept
 THUMBS = 4  # pictures of every part
 SIDE = 1600  # the longest side of a drawn scene in pixels: larger ones are thinned
 PARTS = (("train", "Training", "tr"), ("val", "Validation", "va"), ("test", "Test", "te"))
+CODE = {part: code for code, (part, _, _) in enumerate(PARTS, 1)}  # of an area map; 0: in no part
 COLOURS = {"train": (31, 95, 209), "val": (224, 138, 0), "test": (200, 40, 30)}
 NO_DATA, NO_DATA_2 = (
     (214, 0, 168),
@@ -564,22 +565,16 @@ def _legend(seen: Seen, tint: bool) -> list[dict]:
     area, unused, bad = seen.area, seen.unused, seen.bad
     pixels = lambda mask: several(int(mask.sum()), "pixel")
     out = []
-    for code, (part, name, _) in enumerate(PARTS, 1):
-        box = next((b for b in _boxes(seen) if b["part"] == part), None)
-        note = pixels(area == code) + (
-            "" if tint else ", the box" if box else ", in the colours of the scene"
-        )
-        out.append(
-            {
-                "id": part,
-                "name": name,
-                "note": note,
-                "swatch": _swatch(COLOURS[part]) if tint else None,
-            }
-        )
+    for part, name, _ in PARTS:
+        own, box = area == CODE[part], next((b for b in _boxes(seen) if b["part"] == part), None)
+        note = "" if tint else ", in the colours of the scene"
+        if box:
+            whole = own.sum() == box["height"] * box["width"]
+            note = ", the box" if whole else ", what is not striped in the box"
+        out.append({"id": part, "name": name, "note": pixels(own) + note, "swatch": _swatch(COLOURS[part]) if tint else None})  # fmt: skip
     if unused.any():
         margin = (seen.data["info"].get("margin") or 0) if not tint else 0
-        why = (f"the margin of {margin} pixels and rests no patch fits into" if margin else "labelled, but left out"
+        why = (f"the margin of {margin} pixels, rests no patch fits into{', patches with pixels without data' if bad.any() else ''}" if margin else "labelled, but left out"
                if seen.classes is not None else "no patch fits there")  # fmt: skip
         out.append({"id": "unused", "name": "Used for nothing", "note": f"{pixels(unused)}: {why}", "swatch": _swatch("unused")})  # fmt: skip
     if bad.any():
