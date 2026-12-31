@@ -6,6 +6,8 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 
 ## [Unreleased]
 
+## [2.22.0] - 2026-12-31
+
 ### Added
 - **New design asks what you want to do with your file**: one card per thing DLNet can do with it. A hyperspectral scene: classify its pixels, super-resolution, fusion, remove noise, remove blur; a folder of pictures: classify or redraw them, enlarge, denoise, deblur; a table with dates: predict a column, test on the future, forecast. A card that is not possible yet says what is missing, and labels next to the scene (`PaviaU_gt.mat`) are found and named. The settings that matter for the card (scale, blur, noise, start image, split, patch size) are on the page and no longer under the advanced options, and a link can open a card (`#/home/new?data=data/PaviaU.mat&task=super_resolution`). Folders of pictures, HDF5, GeoTIFF and ENVI files are in its list too.
 - **Where the score comes from**: before a run, New design draws the scene with its training, validation and test part, the pixels used for nothing and those without data, and says how many samples each part has, what the network sees, whether it can have seen the test part and what another seed changes. For classification: a map per part and the pixels of every class, with a warning for classes a part does not have. The place of the test region (`--region-place`) can be changed next to the picture. The parts come from the code that prepares the run.
