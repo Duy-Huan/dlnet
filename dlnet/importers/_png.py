@@ -78,7 +78,8 @@ def _unfilter_scanlines(raw: bytes, h: int, stride: int, bpp: int) -> np.ndarray
     """Undo PNG row filters (0=None, 1=Sub, 2=Up, 3=Average, 4=Paeth) in uint8."""
     buf = np.frombuffer(raw, dtype=np.uint8).reshape(h, stride + 1)
     out = np.empty((h, stride), dtype=np.uint8)
-    prev = np.zeros(stride, dtype=np.int16)
+    prev: np.ndarray = np.zeros(stride, dtype=np.int16)
+    cur: np.ndarray
     for y in range(h):
         ftype = int(buf[y, 0])
         row = buf[y, 1:].astype(np.int16)

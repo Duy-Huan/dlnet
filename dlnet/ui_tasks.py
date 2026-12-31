@@ -535,8 +535,8 @@ def _paint(rgb: np.ndarray, area: np.ndarray, unused: np.ndarray, bad: np.ndarra
         for code, (part, _, _) in enumerate(PARTS, 1):
             out[area == code] = COLOURS[part]
     out[unused] = np.round(0.3 * out[unused] + 0.7 * np.array(UNUSED)).astype(np.uint8)
-    r, c = np.indices(area.shape)
-    out[unused & ((r + c) % 8 < 2)] = STRIPE
+    diagonal = np.arange(area.shape[0])[:, None] + np.arange(area.shape[1])
+    out[unused & (diagonal % 8 < 2)] = STRIPE
     out[bad] = NO_DATA
     out[bad & _chequer(area.shape)] = NO_DATA_2
     return out
