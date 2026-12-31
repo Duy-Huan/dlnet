@@ -125,8 +125,8 @@ function picturesPart(data) {
   const card = h("div", {});
   const show = (name) => put(card, viewerCard("benchmark/" + name, false));
   show(cells[0].benchmark);
-  return part(t("view.title"), h("label", { class: "field" }, h("span", {}, t("paper.which")),
-    h("select", { onchange: (e) => show(e.target.value) }, cells.map((c) => h("option", { value: c.benchmark }, c.cell)))), card);
+  return part(t("view.title"), h("div", { class: "row" }, h("label", { class: "field" }, h("span", {}, t("paper.which")),
+    h("select", { onchange: (e) => show(e.target.value) }, cells.map((c) => h("option", { value: c.benchmark }, c.cell))))), card);
 }
 
 /* ------------------------------------------------------------------ the pages */

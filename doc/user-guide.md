@@ -917,14 +917,14 @@ Layout: `pyproject.toml`, `src/<pkg>/` (`data.py`, `models/`, `losses.py`, `metr
 
 ### See what the networks did
 
-For `hsi`, `hsi_sr` (also fusion) and `image_restoration`, the run page of the dashboard has the card **What the networks made of the test region**. The Lab shows the same card for a training that has ended.
+For `hsi`, `hsi_sr` (also fusion) and `image_restoration`, the run page of the dashboard has the card **What the networks made of the test region**. The Lab shows the same card for a training that has ended, the page of a benchmark for all its networks, and Results > Paper for the cell of a suite you choose.
 
 - **Pictures side by side**: the truth, the networks in the order of the table, the classical methods. True colour uses one contrast for all, taken from the truth, so a darker picture really is darker; or choose one band in grey. PSNR and SAM under a picture are of this picture: the training with seed 0. The table of results has the mean over all runs.
 - **Error maps** below, all on one scale with its legend.
 - **One pixel**: click a picture, or use the arrow keys (Shift: ten pixels). You see its spectrum for every method and the spectral angle to the truth. The axis is in nanometres when the file has `wavelengths` or you gave `--wavelengths`.
 - **Zoom**: drag over a picture, or press Zoom in; all pictures show the same part.
 - **Classification**: the map of every method next to the truth, a map of right and wrong pixels, and the accuracy of every class. Class names come from `class_names` in the data file, when it has them.
-- **For the paper**: *Figure as SVG* is what is on the screen, 17 cm wide; *Pictures as PNG* has the pictures alone.
+- **For the paper**: *Figure as PDF* (or *SVG*) is what is on the screen, 17 cm wide; *Pictures as PNG* has the pictures alone.
 
 **Disk space.** The pictures are in `view/` of the run folder (`view.json` and one `.npz` per picture, 16-bit numbers), at most about 25 MB. A larger test region is cut to its middle, all bands stay, and the page says so. `--view-mb 100` keeps more, `--view-mb 0` keeps none; for trainings and benchmarks set `DLNET_VIEW_MB`. A benchmark keeps the pictures of seed 0 only and the truth once; the trainings of a sweep or an ablation study keep none, and neither do trainings on Colab.
 
@@ -1217,6 +1217,7 @@ In the dashboard, **Results > Paper** lists the suites, the single benchmarks an
 - **The table.** Choose the scores, the conditions, test or validation, the methods and their order. It starts with the test scores, which a paper prints; validation decided which network is better. Bold is the best and underlined the second best of the methods shown; a method you leave out that would have been one of the two is named. With several scenes a column is a scene and every condition or score is a block of rows, so the table fits on a page.
 - **Copy LaTeX, Copy CSV**, or download them: exactly the table on the screen. The LaTeX needs `\usepackage{booktabs}` and nothing else; its caption says what is shown, the scale and degradation, epochs, seeds and what bold means. A table of five scenes fits a page with margins of one inch and the full width of a two-column journal; between the wider default margins of `article` it does not: show fewer scenes, or add `\usepackage[margin=1in]{geometry}`.
 - **The figure** (SVG or PDF): your network minus every method, one mark per scene and condition. A filled mark: the 95 % paired interval of that cell leaves 0 out; hollow: it does not; a cross: not judged. From 6 scenes on, a line shows the interval over the scenes that belongs to the signed-rank test of the report. Of the classical methods only the best is drawn.
+- **The pictures** of the cell you choose, as described under [See what the networks did](#see-what-the-networks-did), with their own figure as PDF.
 - **Before you write the claim**, the list described above, and **the commands to repeat it** with the suite file, versions, device and data fingerprints.
 
 The PDF names the standard fonts Helvetica and Symbol and does not embed them. When a journal asks for embedded fonts: `gs -o out.pdf -sDEVICE=pdfwrite -dPDFSETTINGS=/prepress in.pdf`.
