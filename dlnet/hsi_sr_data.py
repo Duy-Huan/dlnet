@@ -613,7 +613,8 @@ def _limits(values: np.ndarray) -> dict:
     v, out = np.sort(values, axis=None), {}
     codes = []
     for code in FILL_CODES:
-        i, j = np.searchsorted(v, code, "left"), np.searchsorted(v, code, "right")
+        key = v.dtype.type(code) if v.dtype in (np.float32, np.float64) else code  # no copy of `v`
+        i, j = np.searchsorted(v, key, "left"), np.searchsorted(v, key, "right")
         near = [abs(float(x) - code) for x in (*v[max(i - 1, 0) : i], *v[j : j + 1])]
         if j > i and near and min(near) >= 0.1 * abs(code) and 2 * (j - i) < len(v):
             codes.append(code)

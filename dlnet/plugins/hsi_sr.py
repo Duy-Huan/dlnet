@@ -379,8 +379,11 @@ class HSISuperResolutionPlugin(DomainPlugin):
             p["msi_bands"] = i["msi_bands"]
         # Heuristic parameter budget (NOT from a paper): ~1000 parameters per training tile (overlapping
         # patches count by the pixels they add), and room for
-        # the upsampling head (3 x 3 x width x bands x scale^2) of many-band cubes.
-        head = 9 * 64 * data["out_dim"] * (1 if i["task"] == "fusion" else i["scale"] ** 2)
+        # the upsampling head (3 x 3 x width x bands x scale^2) of many-band cubes. A fusion network has no
+        # width: each layer maps bands + MSI channels to bands. Six 3 x 3 layers are two stages of any family.
+        head = 9 * 64 * data["out_dim"] * i["scale"] ** 2
+        if i["task"] == "fusion":
+            head = 6 * 9 * (data["out_dim"] + i["msi_bands"]) * data["out_dim"]
         p["max_params"] = int(
             np.clip(1000 * i["n_train"] * min(1, i["stride"] / i["patch"]) ** 2, 2e5, 4e6) + head
         )

@@ -18974,3 +18974,48 @@ def test_bug_349_restoration_regions_are_scored_in_one_piece():
         tr = core.Trainer(_bug_349_net(tile), d, device="cpu")
         assert tr.evaluate("te")["psnr"] == pytest.approx(want, abs=1e-4)
     assert torch.equal(d["yte"], torch.from_numpy(d["y_raw"]["te"]))
+
+
+# ------------------------------------------------------------------ BUG-357: fusion of a cube with 200 bands
+
+
+def _bug_357_profile(tmp_path, bands, *args):
+    from dlnet import cli, design_run, plugins
+
+    f = tmp_path / f"cube{bands}.npy"
+    if not f.exists():
+        np.save(f, np.random.default_rng(0).random((144, 144, bands), dtype=np.float32))
+    a = cli.build_parser().parse_args(["design", "--data", str(f), "--plugin", "hsi_sr", *args, "--out", "x"])  # fmt: skip
+    plugin = plugins.get_plugin("hsi_sr")
+    return plugin, plugin.profile(design_run.prepare_data(plugin, a))
+
+
+@pytest.mark.parametrize("bands", [103, 145, 200, 224])
+def test_bug_357_every_fusion_family_has_several_sizes_that_fit(tmp_path, bands):
+    """Was: the limit of parameters grew with the bands, a fusion network with their square: at 200 bands none fitted,
+    at 145 bands one family of five."""
+    from dlnet.zoo import families
+
+    for scale, msi in (("2", "4"), ("4", "1"), ("8", "12")):
+        plugin, prof = _bug_357_profile(tmp_path, bands, "--task", "fusion", "--scale", scale, "--msi-bands", msi)  # fmt: skip
+        found = plugin.generate(prof, 8, 0)
+        for family in families.HSI_FUSION:
+            depths = {c["depth"] for c in found if c["family"] == family}
+            assert len(depths) >= 2, (family, scale, msi, prof["max_params"])
+
+
+def test_bug_357_the_limit_of_super_resolution_is_the_same_as_before(tmp_path):
+    for scale, head in ((2, 460_800), (4, 1_843_200)):
+        _, prof = _bug_357_profile(tmp_path, 200, "--scale", str(scale))
+        assert prof["max_params"] == 200_000 + head
+
+
+def test_bug_357_a_fusion_design_of_200_bands_ends_with_a_network(tmp_path):
+    from dlnet import cli
+
+    np.save(tmp_path / "c.npy", np.random.default_rng(0).random((96, 96, 200), dtype=np.float32))
+    out = tmp_path / "run"
+    args = ["design", "--data", str(tmp_path / "c.npy"), "--plugin", "hsi_sr", "--task", "fusion", "--budget", "2ep",
+            "--per-family", "1", "--zoo", "0", "--evolve", "0", "--topk", "1", "--sr-patch", "16", "--out", str(out)]  # fmt: skip
+    assert cli.main(args) == 0  # was exit code 4: no valid candidate, 0 were generated
+    assert json.loads((out / "leaderboard.json").read_text(encoding="utf-8"))["top_k"]
