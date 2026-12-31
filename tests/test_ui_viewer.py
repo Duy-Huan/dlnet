@@ -215,3 +215,12 @@ def test_every_picture_has_a_text_and_every_state_a_sentence():
     assert (
         all("alt" in m for m in re.findall(r'h\("img", \{([^}]*)', text)) and "aria-label" in text
     )
+
+
+def test_a_single_training_does_not_speak_of_seed_0():
+    """A training has the seed it was given, and no table of results with a mean."""
+    js = (UI / "js" / "viewer.js").read_text()
+    assert 'source.startsWith("trial/") ? t("view.lead_trial") : t("view.lead")' in js
+    assert js.count("notes(source, info)") == 2  # where it is made and where it is used
+    texts = json.loads((UI / "i18n" / "en.json").read_text())
+    assert "seed" not in texts["view.lead_trial"] and "seed 0" in texts["view.lead"]

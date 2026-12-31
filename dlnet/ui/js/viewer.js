@@ -213,10 +213,10 @@ function content(source, info) {
   return [tools, picks, h("p", { class: "hint" }, t("view.how")), grid, scale, below, said, files, cube ? null : classTable(info)];
 }
 
-function notes(info) {
+function notes(source, info) {
   const part = info.cut ? info.images.map((i) => i.height + " x " + i.width + " / " + i.region[2] + " x " + i.region[3]) : [];
   return [
-    h("p", {}, t("view.lead")),
+    h("p", {}, source.startsWith("trial/") ? t("view.lead_trial") : t("view.lead")),
     info.cut ? h("p", { class: "alert warn" }, t("view.cut", { list: part.join(", ") }), info.scenes > info.images.length ? " " + t("view.cut_images", { n: info.images.length, of: info.scenes }) : null) : null,
     (info.left_out || []).length ? h("p", { class: "hint" }, t("view.left_out"), " ", info.left_out.map((x) => x.name + ": " + x.reason).join("; "), ".") : null];
 }
@@ -227,7 +227,7 @@ export function viewerCard(source) {
   api("GET", "/api/view?source=" + encodeURIComponent(source)).then((info) => {
     if (info.state === "other") return;
     card.hidden = false;
-    put(card, h("h2", {}, t("view.title")), info.state === "ok" ? [notes(info), content(source, info)] : h("p", { class: "hint" }, whyNot(info.state)));
+    put(card, h("h2", {}, t("view.title")), info.state === "ok" ? [notes(source, info), content(source, info)] : h("p", { class: "hint" }, whyNot(info.state)));
   }).catch((e) => { card.hidden = false; put(card, h("h2", {}, t("view.title")), h("p", { class: "bad" }, e.message)); });
   return card;
 }
