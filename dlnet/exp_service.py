@@ -28,7 +28,7 @@ from typing import Any
 
 from . import exp, service
 from .cli_util import command_line
-from .exp import locks
+from .exp import locks, verdict
 from .gitops import guard, project, repo
 from .service import ServiceError
 
@@ -116,9 +116,10 @@ def status(path: Path | str, exp_id: str) -> dict[str, Any]:
 
 def start(path: Path | str, body: dict[str, Any]) -> dict[str, Any]:
     try:
-        return exp.start(path, body.get("hypothesis") or None, body.get("id") or None,
-                         base=body.get("base") or None, agent=body.get("agent") or None,
-                         model=body.get("model") or None)  # fmt: skip
+        entry = exp.start(path, body.get("hypothesis") or None, body.get("id") or None,
+                          base=body.get("base") or None, agent=body.get("agent") or None,
+                          model=body.get("model") or None)  # fmt: skip
+        return verdict.with_note(path, entry)
     except (exp.ExpError, repo.GitError) as e:
         raise _fail(e) from None
 

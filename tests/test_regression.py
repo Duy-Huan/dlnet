@@ -19127,6 +19127,24 @@ def test_bug_360_the_signature_is_looked_for_where_the_format_puts_it(tmp_path, 
     assert hdf5.signature_at(tmp_path / "missing.mat") is None
 
 
+def test_bug_360_a_file_that_cannot_be_read_has_no_signature(tmp_path, monkeypatch):
+    """The reader that opens it next says why; looking for the signature does not end in a traceback."""
+    import builtins
+
+    from dlnet.importers import hdf5
+
+    path = tmp_path / "x.mat"
+    path.write_bytes(hdf5.HDF5_MAGIC)
+
+    def refused(*a, **k):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(builtins, "open", refused)
+    found = hdf5.signature_at(path)
+    monkeypatch.undo()
+    assert found is None
+
+
 def test_bug_360_a_design_reads_it_as_it_reads_an_older_file(tmp_path):
     """The labels in the same file are found: as an import, the file would need --key and lose them."""
     from scipy.io import savemat
@@ -19374,3 +19392,51 @@ def test_bug_364_too_few_samples_for_a_verdict_are_named_on_the_run_page():
     words = _en()
     assert f"at least {paired.MIN_UNITS} independent samples" in words["run.few"] and "{u}" in words["run.few"]  # fmt: skip
     assert f"of the {paired.MIN_UNITS} independent samples" in words["run.pair.few"]
+
+
+@pytest.mark.regression
+def test_bug_365_a_check_before_the_first_run_does_not_say_that_the_data_changed(thesis):
+    """Was: `data_changed: E001, logged -` from `dlnet exp check` for an experiment that had not run yet: the
+    merged result it looks at has the row as if it had landed."""
+    from dlnet import exp
+
+    started = exp.start(thesis, "wider")
+    report = exp.check(thesis, started["id"])
+    step = report["steps"][2]
+    assert step["name"] == "project_check"
+    assert [w for w in step["details"]["warnings"] if w["kind"] == "data_changed"] == []
+
+
+@pytest.mark.regression
+def test_bug_366_the_start_of_an_experiment_names_a_baseline_that_is_not_on_main(thesis, capsys):
+    """Was: only `dlnet exp validate`, after the training, said that the finished baseline is still on `dev`."""
+    from dlnet import exp_service
+    from dlnet.exp import verdict
+    from dlnet.project import experiments, explog
+
+    assert (
+        verdict.waiting_baseline(thesis) == ""
+    )  # nothing is finished anywhere: a first experiment
+    experiments.new_experiment(thesis, "baseline")
+    log = thesis / "experiments" / "LOG.md"
+    explog.update_row(log, "E001", status="done", result="val_acc=0.9000; seeds=3")
+    git = _git_in(thesis)
+    git("add", "-A")
+    git("commit", "-q", "-m", "baseline")
+    note = exp_service.start(thesis, {"hypothesis": "wider"})["note"]
+    assert "E001 is finished on dev" in note and "`git switch main`, then `git merge dev`" in note
+    assert "dlnet exp update E002" in note
+    rows = explog.split(git("show", "main:experiments/LOG.md"))[1]
+    with pytest.raises(
+        verdict.ExpError, match="E001 cannot be the baseline yet: the log of main has no finished"
+    ):
+        verdict.choose_baseline(thesis, rows, "E002", "wider", "val_acc", "max", "E001")
+    assert "said(r.id, r.note)" in _js("pages/project_exp.js")
+    assert cli.main(["exp", "start", "deeper", "--repo", str(thesis)]) == 0
+    said = capsys.readouterr().out
+    assert "note: main has no finished experiment to compare with" in said and "update E003" in said
+    git("switch", "-q", "main")
+    git("merge", "-q", "dev")
+    assert "note" not in exp_service.start(thesis, {"hypothesis": "wider again"})
+    assert cli.main(["exp", "start", "deeper again", "--repo", str(thesis)]) == 0
+    assert "note:" not in capsys.readouterr().out

@@ -24,7 +24,7 @@ from typing import Any
 
 from ..cli_util import EXIT_FAIL, CliError, command_line
 from ..project import explog
-from . import gate, landing, lifecycle, summary, work
+from . import gate, landing, lifecycle, summary, verdict, work
 from .errors import ExpError
 
 ACTIONS = (
@@ -163,6 +163,7 @@ def _start(args: Any) -> int:
     res = lifecycle.start(
         args.repo, text, exp_id, base=args.base, agent=args.agent, model=args.model
     )
+    res = verdict.with_note(args.repo, res)
     chat = command_line("dlnet", "chat", "--exp", res["id"], "--project", args.repo,
                         "--permission", "accept_edits")  # fmt: skip
     _emit(
@@ -171,7 +172,8 @@ def _start(args: Any) -> int:
         f"{res['id']}: worktree {res['abs_path']} (branch {res['branch']})\n"
         f"next: {chat}   "
         "(the agent works in that folder: it edits, commits, trains and validates there)\n"
-        f"  or: {command_line('cd', res['abs_path'])} && python scripts/train.py {res['id']}   (after your change is committed)",
+        f"  or: {command_line('cd', res['abs_path'])} && python scripts/train.py {res['id']}   (after your change is committed)"
+        + (f"\nnote: {res['note']}" if "note" in res else ""),
     )
     return 0
 

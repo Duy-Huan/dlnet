@@ -120,7 +120,12 @@ export const viewExperiments = async (main, rest, params) => {
     const close = dialog({}, h("h3", {}, t("exp.start")), h("p", { class: "hint" }, t("exp.start_text")),
       h("label", { class: "field" }, h("span", {}, t("exp.hypothesis")), text),
       h("div", { class: "row end" }, h("button", { type: "button", onclick: () => close() }, t("common.cancel")), ok));
-    ok.addEventListener("click", act(async () => { await api("POST", "/api/projects/exp/start", { path, hypothesis: text.value.trim() }); close(); await reload(); }));
+    ok.addEventListener("click", act(async () => { const r = await api("POST", "/api/projects/exp/start", { path, hypothesis: text.value.trim() }); close(); await reload(); if (r.note) said(r.id, r.note); }));
+  }
+
+  /** What to do first, with its commands: it stays until it is closed. */
+  function said(id, note) {
+    const close = dialog({}, h("h3", {}, id), h("p", {}, note), h("div", { class: "row end" }, h("button", { type: "button", onclick: () => close() }, t("common.close"))));
   }
 
   const cols = [{ label: t("exp.col_id") }, { label: t("exp.col_state") }, { label: t("exp.col_agent") }, { label: t("exp.col_runs"), r: true },

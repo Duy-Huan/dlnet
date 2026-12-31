@@ -1309,6 +1309,14 @@ SPEC: dict[str, tuple[str, object]] = {
         "reason",
         "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
     ),
+    "BUG-365": (
+        "reason",
+        "one warning inside the report of the gate, which no row reads; unit test in test_regression.py",
+    ),
+    "BUG-366": (
+        "reason",
+        "needs a baseline that was finished on dev and not merged, which no row leaves behind; unit test in test_regression.py",
+    ),
     "BUG-058": ("rows", ["S8"]),
 }
 

@@ -218,19 +218,44 @@ def declared_baseline(hypothesis: str) -> str | None:
     return found.group(1).upper() if found else None
 
 
-def _no_baseline(root: Path, metric: str) -> str:
+def _finished_elsewhere(root: Path, main: str, metric: str | None = None) -> str:
+    """The finished experiment that only another branch has, and how it gets to `main`; "" for none."""
+    for place, row in lifecycle.rows_elsewhere(root):
+        done = row["status"] in GOOD and (metric is None or score(root, row, metric) is not None)
+        if done and not is_experiment_branch(place):
+            where = f"on {place}" if place else "in the working copy"
+            return f"{row['ID']} is finished {where}: {lifecycle.bring(place, main)}"
+    return ""
+
+
+def waiting_baseline(path: Path | str) -> str:
+    """Said when an experiment starts, not only after its training: main has nothing to compare with, but
+    another branch has. "" when main has a finished experiment, or nobody has one."""
+    root = lifecycle.project_root(path)
+    if any(r["status"] in GOOD for r in lifecycle.log_rows(root)):
+        return ""
+    main = guard.default_branch(root)
+    found = _finished_elsewhere(root, main)
+    return f"{main} has no finished experiment to compare with. {found}" if found else ""
+
+
+def with_note(path: Path | str, entry: dict[str, Any]) -> dict[str, Any]:
+    """The started experiment plus `note`, when its baseline has to get to main first."""
+    text = waiting_baseline(path)
+    return {**entry, "note": f"{text}, then `dlnet exp update {entry['id']}`"} if text else entry
+
+
+def _no_baseline(root: Path, metric: str, named: str | None = None) -> str:
     """What to do when main has nothing to compare with. A new project is checked out on its work
     branch, so a finished baseline is often there and only has to be merged."""
     main = guard.default_branch(root)
     text = (
-        f"no baseline: the log of {main} has no finished experiment with {metric}. Land a "
+        f"{f'{named} cannot be the baseline yet' if named else 'no baseline'}: the log of {main} has no finished "
+        f"experiment with {metric}. Land a "
         "baseline first (train it on main, record it in the log)"
     )
-    for place, row in lifecycle.rows_elsewhere(root):
-        done = row["status"] in GOOD and score(root, row, metric) is not None
-        if done and not is_experiment_branch(place):
-            where = f"on {place}" if place else "in the working copy"
-            return f"{text}. {row['ID']} is finished {where}: {lifecycle.bring(place, main)}"
+    if found := _finished_elsewhere(root, main, metric):
+        return f"{text}. {found}"
     return (
         f'{text}: `git switch {main}`, `dlnet project exp new "baseline"`, commit, '
         f"`python scripts/train.py <its ID>`, commit {LOG}"
@@ -259,7 +284,7 @@ def choose_baseline(
         if r["ID"] != exp_id and r["status"] in GOOD and (s := score(root, r, metric)) is not None
     }
     if not scored:
-        raise ExpError(_no_baseline(root, metric))
+        raise ExpError(_no_baseline(root, metric, explicit))
     best_id = max(scored, key=lambda i: (sign * scored[i], i))
     named, source = (
         (explicit, "explicit") if explicit else (declared_baseline(hypothesis), "declared")
