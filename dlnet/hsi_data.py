@@ -612,8 +612,8 @@ def class_names(classes, path, gt_path=None) -> dict[str, str] | None:
             elif str(p).lower().endswith(".npz"):
                 with np.load(p) as z:
                     found = {k: z[k] for k in keys if k in z.files}
-        except (OSError, ValueError, TypeError, NotImplementedError):
-            continue
+        except Exception:  # noqa: BLE001 - scipy has errors of its own for a damaged file; names are an extra
+            found = {}
         for k in keys:
             names = [_text(v) for v in np.asarray(found.get(k, [])).ravel()]
             if len(names) in (len(classes), len(classes) + 1):

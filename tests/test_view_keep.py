@@ -8,9 +8,10 @@ import numpy as np
 import pytest
 import torch
 
-from dlnet import core, hsi_data, view_keep
+from dlnet import cli, core, hsi_data, plugins, view_keep
 from dlnet import hsi_sr_data as D
 from dlnet import restoration_data as R
+from dlnet.design_run import prepare_data
 
 
 def scene(h=320, w=96, bands=4, seed=0):
@@ -321,3 +322,36 @@ def test_numbers_that_json_does_not_know_become_plain_or_null():
         "1": 0.5,
         "a": [None, 3],
     }
+
+
+@pytest.mark.parametrize("text", ["much", "-1", "nan", "inf"])
+def test_a_view_mb_that_is_no_size_is_refused(text, capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["design", "--data", "x.npz", "--view-mb", text])
+    assert "--view-mb" in capsys.readouterr().err
+
+
+def test_class_names_are_optional(tmp_path):
+    """A file that cannot be read for its names, and a scene that has none."""
+    (tmp_path / "bad.mat").write_bytes(b"no")
+    (tmp_path / "bad.npz").write_bytes(b"no")
+    assert hsi_data.class_names([1, 2], tmp_path / "bad.mat", tmp_path / "bad.npz") is None
+    assert D.known_wavelengths(tmp_path / "bad.mat", 4) is None
+    assert D.known_wavelengths(tmp_path / "bad.npz", 4) is None
+    gt = labels()
+    np.savez(tmp_path / "s.npz", cube=np.random.default_rng(0).random((*gt.shape, 4)), gt=gt)
+    args = cli.build_parser().parse_args(
+        [
+            "design",
+            "--data",
+            str(tmp_path / "s.npz"),
+            "--plugin",
+            "hsi",
+            "--split",
+            "pixel",
+            "--patch",
+            "1",
+        ]
+    )
+    d = prepare_data(plugins.get_plugin("hsi"), args)
+    assert d["class_names"] is None and "class_names" not in d["keys"]

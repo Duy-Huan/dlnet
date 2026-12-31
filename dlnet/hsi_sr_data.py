@@ -226,7 +226,7 @@ def known_wavelengths(path, bands: int, file=None) -> list[float] | None:
             with np.load(path) as z:
                 found = {n: z[n] for n in names if n in z.files}
         waves = next((np.asarray(found[n], dtype=float).ravel() for n in names if n in found), None)
-    except (OSError, ValueError, TypeError, NotImplementedError):
+    except Exception:  # noqa: BLE001 - scipy has errors of its own for a damaged file; the axis is an extra
         return None
     return waves.tolist() if waves is not None and len(waves) == bands else None
 
