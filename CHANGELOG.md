@@ -25,6 +25,7 @@ Rule: every user-visible change must add a line to `[Unreleased]` in the same co
 - **`dlnet benchmark --template hsi-sr`**: a working super-resolution network file; a network can ask for `scale`, and a wrong output shape is named before anything trains.
 
 ### Changed
+- **Large hyperspectral scenes are read faster for super-resolution and restoration**: the search for fill values no longer copies the scene for every value it looks for (Botswana 4.1 s to 2.9 s, KSC 4.7 s to 3.6 s on 4 cores). The data are the same.
 - `--task denoising`, `deblurring` or `super_resolution` with data read by another plugin is refused with the plugin to add.
 - **Super-resolution with fewer than 5 cubes tests on a fixed region** instead of random tiles: the score of one scene no longer moves with `--seed`, training patches overlap (`--sr-stride`) and keep a margin from the test and validation regions (`--region-place`, `--test-region`, `--val-region`). New scores cannot be compared with older ones; `--sr-split tile` repeats the old split, and packages made before train as they did.
 - **`hsi` designs with `--patch` > 1 use `--split disjoint` by default** instead of `block`, so their scores cannot be compared with those of older runs; `--split block` gives the old split. Exported packages of older versions keep their split.
