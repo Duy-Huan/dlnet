@@ -390,6 +390,9 @@ class HSIPlugin(DomainPlugin):
         d["info"]["cube_shape"] = list(cube.shape)
         d["keys"] = {"cube_key": args.cube_key, "gt_key": args.gt_key}
         d["keys"].update(per_class=per_class, small=getattr(args, "small_classes", "keep-train"))
+        d["class_names"] = hsi_data.class_names(d["classes"], args.data, args.gt)
+        if d["class_names"]:  # train.py reads only the arrays
+            d["keys"]["class_names"] = d["class_names"]
         if split_file:
             d["keys"]["parts"] = hsi_data.pack_parts(d, gt.shape)
         d["leaky_split"] = max(d["info"]["overlap"].values()) > 0
@@ -539,6 +542,7 @@ class HSIPlugin(DomainPlugin):
                             "va": samples_from(data, "va", best["pred"]),
                             "te": samples_from(data, "te", test),
                         },
+                        "pred": test,  # dlnet/view.py
                     }
                 )
         if not out:

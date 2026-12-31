@@ -230,8 +230,9 @@ def sha256(path: Path) -> str:
 
 
 def _refresh_support(dst: Path) -> None:
-    """The current core.py (the one Trainer of every network), mlflow_log.py and the measurement script."""
+    """The current core.py (the one Trainer of every network), view_keep.py, mlflow_log.py and the measurement script."""
     shutil.copy2(HERE / "core.py", dst / "core.py")
+    shutil.copy2(HERE / "view_keep.py", dst / "view_keep.py")
     shutil.copy2(HERE / "mlflow_log.py", dst / "mlflow_log.py")
     shutil.copy2(HERE / "benchmark_measure.py", dst / "bench_measure.py")
 
@@ -275,7 +276,7 @@ def reserved_names(pkg: Path) -> set[str]:
     own = {p.stem for p in pkg.glob("*.py")} | {p.name for p in pkg.iterdir() if p.is_dir()}
     return (
         own
-        | {"user_model", "model", "bench_measure", "sr_base"}
+        | {"user_model", "model", "bench_measure", "sr_base", "view_keep"}
         | OTHER_PACKAGES
         | set(sys.stdlib_module_names)
     )

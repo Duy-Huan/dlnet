@@ -17,7 +17,7 @@ export const DATA_OPTIONS = [
 ];
 
 /* options of design that only write files: an estimate leaves them out */
-const OUTPUT_OPTIONS = ["out", "save_split", "json"];
+const OUTPUT_OPTIONS = ["out", "save_split", "json", "view_mb"];
 /* options of design that `dlnet plan` takes and does not use (dlnet/plan.py); options of one kind of data are all used */
 const NOT_PLANNED = [
   "cv_splits", "final_share", "evolve", "evolve_pop", "evolve_population", "tournament", "rung_score",

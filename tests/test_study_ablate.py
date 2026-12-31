@@ -982,7 +982,7 @@ def test_a_failed_study_tries_the_failed_trainings_again_on_the_same_data_only(s
     data.write_text((root / "data" / "t.csv").read_text())
     n = iter(range(100))
 
-    def start(package, data, hp, title=""):
+    def start(package, data, hp, title="", view=None):
         return {"id": f"tr-x{next(n)}"}
 
     status = {"tr-x0": "failed"}

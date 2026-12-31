@@ -118,6 +118,22 @@ def _csv_has_no_rows(path: Path) -> bool:
         return sum(1 for line in f if line.strip()) < 2
 
 
+# added to the copied core.py of a package from before 2.22.0; its training and its scores stay what they are
+KEEP_VIEW = '''
+
+_report_final = report_final
+
+
+def report_final(tr):
+    """Added by DLNet to this copy: also keep the picture of the test region (view_keep.py)."""
+    _report_final(tr)
+    import view_keep
+
+    if track_dir() is not None:
+        view_keep.of_training(tr, track_dir())
+'''
+
+
 class Trials:
     """`any_folder`: packages outside `runs/` may be trained too. Only a command line at a terminal
     asks for it (`service.at_terminal`); the MCP server and the dashboard, whose clients can write the
@@ -216,10 +232,12 @@ class Trials:
 
     def start(self, package: str, data: str, hparams: dict | None = None, backend: str = "local",
               title: str | None = None, promote: bool = False, options: dict | None = None,
-              defaults: bool = True) -> dict:  # fmt: skip
+              defaults: bool = True, view: dict | None = None) -> dict:  # fmt: skip
         """Create a trial of `package` on `data` and start training it. `hparams` may hold any of FLAGS
         (target, epochs, seed, device, amp, lr, wd, batch, x_key, y_key, cube_key, gt_key, gt); what it
-        leaves out comes from the package's best_hparams.json unless `defaults` is false."""
+        leaves out comes from the package's best_hparams.json unless `defaults` is false.
+        `view`: which pictures of the test region it keeps (dlnet/view_keep.py) - None: all; `{"mb": 0}`:
+        none; `{"shared": folder}`: its own, with the truth and the input in a folder of the workspace."""
         if backend not in BACKENDS:
             raise ServiceError(
                 f"unknown backend {backend!r}: one of {', '.join(BACKENDS)}",
@@ -270,6 +288,10 @@ class Trials:
                 # a package exported before tracking (or MLflow tracking) existed: its core.py is
                 # replaced by the current one (a superset)
                 shutil.copy2(Path(__file__).with_name("core.py"), core)
+            shutil.copy2(Path(__file__).with_name("view_keep.py"), core.with_name("view_keep.py"))
+            if "view_keep" not in core.read_text(encoding="utf-8"):  # exported before 2.22.0
+                with core.open("a", encoding="utf-8") as f:
+                    f.write(KEEP_VIEW)
             # always the current one: the copy exported by 2.10 and 2.11 records nothing (BUG-042)
             shutil.copy2(Path(__file__).with_name("mlflow_log.py"), core.with_name("mlflow_log.py"))
         manifest.seal(
@@ -281,7 +303,7 @@ class Trials:
              "plugin": cfg.get("plugin"), "task": cfg.get("task"), "family": arch.get("family"),
              "searched": {"lr": arch.get("lr"), "wd": arch.get("wd"), "batch": arch.get("batch"),
                           "epochs": (cfg.get("recipe") or {}).get("epochs")},
-             "hparams": hp, "backend": backend, "promote": bool(promote), "promoted": False,
+             "hparams": hp, "view": view, "backend": backend, "promote": bool(promote), "promoted": False,
              "status": "queued", "job_id": None, "host": f"colab:{colab_opts['gpu']}" if colab_opts else None,
              "colab": colab_opts,
              "started": None, "finished": None, "error": None}  # fmt: skip
@@ -351,6 +373,11 @@ class Trials:
         }
         if resume:
             env["DLNET_RESUME"] = "1"
+        view = t.get("view") or {}
+        if "mb" in view:
+            env["DLNET_VIEW_MB"] = str(view["mb"])
+        if view.get("shared"):
+            env["DLNET_VIEW_SHARED"] = str(self.ws.root / view["shared"])
         job = self.jobs.submit("train", self._argv(d, t), cwd=d / "package", out=d, title=f"trial {t['id']}",
                                extra={"trial": t["id"], "package": t["package"]}, env=env)  # fmt: skip
         t.update(job_id=job.id, status="queued", error=None, finished=None)

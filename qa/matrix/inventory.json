@@ -1569,6 +1569,15 @@
   "positional": false,
   "what": "option --valid-max of `dlnet design`"
  },
+ "cli:design:--view-mb": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --view-mb of `dlnet design`"
+ },
  "cli:design:--wavelengths": {
   "choices": null,
   "flag": false,
@@ -4622,6 +4631,15 @@
   "pos": null,
   "positional": false,
   "what": "option --valid-max of `dlnet plan`"
+ },
+ "cli:plan:--view-mb": {
+  "choices": null,
+  "flag": false,
+  "group": "cli",
+  "kind": "str",
+  "pos": null,
+  "positional": false,
+  "what": "option --view-mb of `dlnet plan`"
  },
  "cli:plan:--wavelengths": {
   "choices": null,
@@ -7825,6 +7843,22 @@
   "group": "ui",
   "what": "dashboard endpoint /api/update/check"
  },
+ "ui:api:/api/view": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/view"
+ },
+ "ui:api:/api/view/figure": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/view/figure"
+ },
+ "ui:api:/api/view/pictures": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/view/pictures"
+ },
+ "ui:api:/api/view/pixel": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/view/pixel"
+ },
  "ui:api:/api/workspace": {
   "group": "ui",
   "what": "dashboard endpoint /api/workspace"
@@ -7992,6 +8026,10 @@
  "ui:asset:js/scores.js": {
   "group": "ui",
   "what": "dashboard script js/scores.js loads"
+ },
+ "ui:asset:js/viewer.js": {
+  "group": "ui",
+  "what": "dashboard script js/viewer.js loads"
  },
  "ui:form:advise": {
   "group": "ui",

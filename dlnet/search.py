@@ -5,12 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import zipfile
 from pathlib import Path
 
 import numpy as np
 import torch
 
-from . import clock, jsonsafe, paired, sr_start
+from . import clock, jsonsafe, paired, sr_start, view_keep
 from .cli_util import EXIT_NO_CANDIDATE, CliError
 from .core import make_trainer, sample_units, samples_of, save_samples
 from .objectives import BOUNDED
@@ -122,6 +123,7 @@ def _train_step(a, epochs, failures, log=print) -> bool:
     try:
         a["tr"].fit(epochs)
         v = a["tr"].evaluate("va")["score"]
+        a["tr"].last_pred = None  # only the score is used: a prediction is as large as the data
     except Exception as e:  # noqa: BLE001  one broken candidate must not end the run
         failures.append(
             {"candidate": _label(a["cfg"]), "error": f"{type(e).__name__}: {str(e)[:200]}"}
@@ -364,6 +366,27 @@ class RunCache:
         self.folder.mkdir(parents=True, exist_ok=True)
         save_samples(self.folder / f"{key}.npz", samples)
 
+    def _picture(self, key, view) -> Path:
+        return self.folder / f"{key}.{view.tag()}.view.npz"
+
+    def picture(self, key, view) -> np.ndarray | None:
+        """What the stored run made of the test region (dlnet/view_keep.py)."""
+        try:
+            with np.load(self._picture(key, view)) as z:
+                return z["values"]
+        except (OSError, ValueError, EOFError, KeyError, zipfile.BadZipFile):
+            return None
+
+    def put_picture(self, key, view, values) -> None:
+        self.folder.mkdir(parents=True, exist_ok=True)
+        view_keep._save(self._picture(key, view), values=values)
+
+    def keep_pictures(self, keys) -> None:
+        """Remove the pictures of every other run: only those of the Top-K are needed again."""
+        for p in self.folder.glob("*.view.npz"):
+            if p.name.split(".")[0] not in keys:
+                p.unlink()
+
     def put(self, key, value):
         self.d[key] = value
         self.paid(key)
@@ -391,6 +414,7 @@ def eval_runs(
     failed=None,
     ran=None,
     samples=None,
+    pictures=None,
 ):
     """Train `cfg` n_runs times: run i uses seed i on split folds[i % len(folds)].
 
@@ -405,6 +429,7 @@ def eval_runs(
     when given) gets the index of every run that is in the scores: a skipped run leaves a gap.
     `samples` (a list, when given) gets what each of these runs did on every sample, `{"va", "te"}`
     (`core.sample_stats`), for the paired comparison; None for a run that keeps no predictions.
+    `pictures` (a list, when given) gets what run 0 made of the test region, `{"values", "scores"}`, or None.
     Returns (val scores, test metric dicts, seconds, number of distinct splits used).
     """
     vals, tests, secs = [], [], 0.0
@@ -433,6 +458,8 @@ def eval_runs(
                 hit = {"val": val, "test": t.evaluate("te"), "secs": t.seconds}
                 kept["te"] = samples_of(t, "te")
                 hit["spent"] = epochs + clock.epochs() - before
+                shown = _picture_of(t, fold) if i == 0 and pictures is not None else None
+                t.last_pred = None
             except Exception as e:  # noqa: BLE001  a failed run is skipped and recorded (audit R9)
                 _note_failure(failed, i, f"{type(e).__name__}: {str(e)[:200]}")
                 continue
@@ -441,13 +468,27 @@ def eval_runs(
                 continue
             if cache:
                 cache.put_samples(key, kept)
+                if (
+                    shown is not None and first is None
+                ):  # a trainer of stage 1 is trained again anyway
+                    cache.put_picture(key, fold["view"], shown)
                 cache.put(key, hit)
+        elif i == 0 and pictures is not None:
+            shown = cache.picture(key, fold["view"]) if fold.get("view") else None
+        if i == 0 and pictures is not None:
+            pictures.append(None if shown is None else {"values": shown, "scores": hit["test"]})
         vals.append(hit["val"])
         samples.append(_with_units(kept, fold))
         tests.append(hit["test"])
         ran.append(i)
         secs += hit["secs"]
     return vals, tests, secs, len({i % len(folds) for i in ran})
+
+
+def _picture_of(t, fold: dict) -> np.ndarray | None:
+    """The part of the test prediction that is kept to be looked at (dlnet/view_keep.py)."""
+    view, pred = fold.get("view"), getattr(t, "last_pred", None)
+    return None if view is None or pred is None else view.keep(pred)
 
 
 def _with_units(kept: dict | None, fold: dict) -> dict | None:
@@ -457,10 +498,11 @@ def _with_units(kept: dict | None, fold: dict) -> dict | None:
     return {sp: None if st is None else {**st, **sample_units(fold, sp)} for sp, st in kept.items()}
 
 
-def summarize(vals, tests, ran=None, n_folds: int = 1, samples=None) -> dict:
+def summarize(vals, tests, ran=None, n_folds: int = 1, samples=None, pictures=None) -> dict:
     """Mean and spread of the runs of one model; `ran` = the run indices of `eval_runs` (default:
     0, 1, ...), `n_folds` = the number of splits (run i is seed i on split i % n_folds), `samples` =
-    what each run did on every sample (`eval_runs`; kept in memory for the finalists only)."""
+    what each run did on every sample (`eval_runs`; kept in memory for the finalists only), `pictures` = what run 0
+    made of the test region (`eval_runs`)."""
     ran = list(ran or range(len(vals)))
     return {
         "n_seeds": len(vals),
@@ -476,6 +518,8 @@ def summarize(vals, tests, ran=None, n_folds: int = 1, samples=None) -> dict:
             "test": [float(t["score"]) for t in tests],
         },
         **({} if samples is None else {"samples": samples}),
+        # None when run 0 failed: the picture of an earlier result must not stay
+        **({} if pictures is None else {"picture": pictures[0] if pictures else None}),
     }
 
 
@@ -628,16 +672,18 @@ def stage2(finalists, folds, build_fn, seeds, deadline, cache=None, log=print):
         failed: list = []
         ran: list = []
         kept: list = []
+        shown: list = []
         vals, tests, secs, n_splits = eval_runs(
             cfg, folds, build_fn, ep, n_runs, deadline, first=a["tr"], cache=cache, run_cost=cost,
             failed=failed, ran=ran, samples=kept,
+            pictures=shown,
         )  # fmt: skip
         if not vals:  # its stage-1 run failed on test or every run diverged
             continue
         results.append(
             {
                 "cfg": cfg,
-                **summarize(vals, tests, ran, len(folds), kept),
+                **summarize(vals, tests, ran, len(folds), kept, shown),
                 "n_splits": n_splits,
                 "train_seconds": round(secs, 1),
                 "epochs": ep,
@@ -847,12 +893,14 @@ def equalize(results, folds, build_fn, deadline, cache=None, log=print):
         failed: list = []
         ran: list = []
         kept: list = []
+        shown: list = []
         vals, tests, secs, n_splits = eval_runs(
             r["cfg"], folds, build_fn, target, r["n_seeds"], deadline, first=tr, cache=cache,
             run_cost=per_epoch * target + 2 * tr.eval_cost(), failed=failed, ran=ran, samples=kept,
+            pictures=shown,
         )  # fmt: skip
         if vals:
-            r.update(summarize(vals, tests, ran, len(folds), kept), epochs=target, n_splits=n_splits,
+            r.update(summarize(vals, tests, ran, len(folds), kept, shown), epochs=target, n_splits=n_splits,
                      train_seconds=round(secs, 1), failed_runs=failed)  # fmt: skip
             log(
                 f"[equalize] {r['cfg']['family']}: trained on to {target} epochs, val={jsonsafe.score_text(r['val_mean'])}"
@@ -876,12 +924,14 @@ def more_runs(results, folds, build_fn, deadline, runs=3, top=6, cache=None, log
         failed: list = []
         ran: list = []
         kept: list = []
+        shown: list = []
         vals, tests, secs, n_splits = eval_runs(
             r["cfg"], folds, build_fn, r["epochs"], runs, deadline, first=tr, cache=cache,
             run_cost=per_epoch * r["epochs"] + 2 * tr.eval_cost(), failed=failed, ran=ran, samples=kept,
+            pictures=shown,
         )  # fmt: skip
         if len(vals) > r["n_seeds"]:
-            r.update(summarize(vals, tests, ran, len(folds), kept), n_splits=n_splits, train_seconds=round(secs, 1),
+            r.update(summarize(vals, tests, ran, len(folds), kept, shown), n_splits=n_splits, train_seconds=round(secs, 1),
                      failed_runs=failed)  # fmt: skip
         elif failed:
             r["failed_runs"] = failed

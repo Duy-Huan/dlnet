@@ -35,6 +35,8 @@ from . import (
     export,
     jsonsafe,
     sr_start,
+    view,
+    view_keep,
 )
 from . import benchmark_suite_stats as suite_stats
 from .cli_util import CliError
@@ -140,6 +142,9 @@ class Suites:
             benchmark_suite_baselines.write(out / b["name"], b, plugin, data, spec["split_seed"], spec["epochs"])  # fmt: skip
         started, lines = self._starts(spec, plugin, data)
         refs = plugin.reference(data) if references else []
+        if references:
+            view.start(data, [refs], 0, view_keep.limit())
+            view.write(out, data, [], [])
         (out / "reference").mkdir()
         kept = {f"{i}.{sp}": st for i, r in enumerate(refs) for sp, st in (r.get("samples") or {}).items()}  # fmt: skip
         core.save_samples(out / export.REFERENCE_SAMPLES, kept)

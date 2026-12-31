@@ -161,6 +161,7 @@ def test_the_size_of_a_page():
     media = lambda how: re.search(rb"MediaBox \[(.*?)\]", read(pdf_from_svg(page.format(how)))[3])[1]  # fmt: skip
     assert media('width="40" height="20px"') == b"0 0 30 15"
     assert media('viewBox="10 10 40 20" width="80"') == b"0 0 60 30"
+    assert media('viewBox="0 0 40 20" width="2.54cm" height="1.27cm"') == b"0 0 72 36"
     assert (
         ops(pdf_from_svg(page.format('viewBox="10 10 40 20"')))[0] == "0.75 0 0 -0.75 -7.5 22.5 cm"
     )

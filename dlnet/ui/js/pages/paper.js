@@ -4,6 +4,7 @@
 import { api } from "../api.js";
 import { act, clickRow, copy, crumbs, ctaLink, empty, head, plotFigure, rowLink, table } from "../components.js";
 import { S, ago, h, put, t } from "../core.js";
+import { viewerCard } from "../viewer.js";
 
 const link = (name) => "#/results/paper/" + encodeURIComponent(name);
 const part = (title, ...kids) => h("section", {}, h("h2", {}, title), kids);
@@ -116,6 +117,18 @@ function repeatPart(r) {
         h("tbody", {}, r.made.map((m) => h("tr", {}, h("th", { scope: "row" }, m.cell), [m.device || "—", m.versions, m.data].map((x) => h("td", { class: "left mono" }, x))))))) : null);
 }
 
+/** What the networks made of the test region, of one benchmark or of the cell of a suite that is chosen here. */
+function picturesPart(data) {
+  const { cells } = data;
+  if (!cells.length) return null;
+  if (!data.suite) return viewerCard("benchmark/" + cells[0].benchmark);
+  const card = h("div", {});
+  const show = (name) => put(card, viewerCard("benchmark/" + name, false));
+  show(cells[0].benchmark);
+  return part(t("view.title"), h("label", { class: "field" }, h("span", {}, t("paper.which")),
+    h("select", { onchange: (e) => show(e.target.value) }, cells.map((c) => h("option", { value: c.benchmark }, c.cell)))), card);
+}
+
 /* ------------------------------------------------------------------ the pages */
 
 const START = ["dlnet benchmark suite --template hsi-sr > my-suite.yaml", "dlnet benchmark suite check my-suite.yaml", "dlnet benchmark suite run my-suite.yaml"];
@@ -206,7 +219,7 @@ export async function viewPaper(main, name, params) {
   const data = await load(start);
   const top = [crumbs({ label: t("paper.title"), href: "#/results/paper" }, { label: name }),
     head(name, t("paper.show_lead"), ctaLink("#/results/benchmark/" + encodeURIComponent(name), t("paper.details")))];
-  const rest = [claimsPart(data.claims), repeatPart(data.repeat)];
+  const rest = [picturesPart(data), claimsPart(data.claims), repeatPart(data.repeat)];
   if (!data.table) { put(main, top, empty(t("paper.unfinished", { n: data.done, m: data.total })), rest); return; }
   const { choices } = data;
   const state = { sel: data.selected, order: [...data.selected.methods, ...choices.methods.filter((m) => !data.selected.methods.includes(m))] };

@@ -179,7 +179,7 @@ def _row(data: dict, name: str, method: Callable, grid) -> dict[str, Any]:
         found = hsi_sr_data.blocks(data, sp, out)
         res[sp] = R.metrics(data["y_raw"][sp], found, s)
         res["samples"][sp] = samples_from(data, sp, found)
-    return {**res, "seconds": round(time.time() - t0, 2)}
+    return {**res, "pred": found, "seconds": round(time.time() - t0, 2)}
 
 
 def _last(images: Iterator[torch.Tensor]) -> torch.Tensor:

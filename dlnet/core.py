@@ -536,6 +536,13 @@ def sr_metrics(y_true, y_pred, scale: int = 1) -> dict:
     mean error, so `psnr_image` >= `psnr`. Every image has the same size, so the mean SSIM over all
     windows is the mean over the images already: `ssim_image` = `ssim`."""
     t, p = np.asarray(y_true, dtype=np.float64), np.asarray(y_pred, dtype=np.float64)
+    ssim, m = _ssim(t, p), sr_errors(t, p, scale)
+    return {"psnr": m["psnr"], "ssim": ssim, "sam": m["sam"], "ergas": m["ergas"], "rmse": m["rmse"],
+            "psnr_image": m["psnr_image"], "ssim_image": ssim, "uiqi": _uiqi(t, p), "score": m["psnr"]}  # fmt: skip
+
+
+def sr_errors(t: np.ndarray, p: np.ndarray, scale: int = 1) -> dict:
+    """The metrics of `sr_metrics` that need no windows: fast enough for every picture of a run."""
     mse_i = ((t - p) ** 2).mean(axis=(2, 3))  # (images, bands)
     mse_b = mse_i.mean(0)
     psnr = float(np.mean(10 * np.log10(1.0 / np.maximum(mse_b, 1e-12))))
@@ -545,10 +552,9 @@ def sr_metrics(y_true, y_pred, scale: int = 1) -> dict:
     sam = float(np.degrees(np.arccos(cos)).mean()) if ok.any() else 0.0
     mu_b = t.mean(axis=(0, 2, 3))
     ergas = float(100.0 / scale * np.sqrt(np.mean(mse_b / np.maximum(mu_b**2, 1e-12))))
-    ssim = _ssim(t, p)
     per_image = float(np.mean(10 * np.log10(1.0 / np.maximum(mse_i, 1e-12))))
-    return {"psnr": psnr, "ssim": ssim, "sam": sam, "ergas": ergas, "rmse": float(np.sqrt(mse_b.mean())),
-            "psnr_image": per_image, "ssim_image": ssim, "uiqi": _uiqi(t, p), "score": psnr}  # fmt: skip
+    return {"psnr": psnr, "sam": sam, "ergas": ergas, "rmse": float(np.sqrt(mse_b.mean())),
+            "psnr_image": per_image}  # fmt: skip
 
 
 def anomaly_metrics(y_true, score, primary: str = "auroc") -> dict:
@@ -1457,6 +1463,13 @@ def per_class_recall(tr, split: str) -> dict | None:
     return {str(c): float(np.mean(pred[y == c] == c)) for c in np.unique(y)}
 
 
+def _keep_view(tr, track) -> None:
+    """The picture of the test region (view_keep.py, which is next to this file)."""
+    with contextlib.suppress(ImportError):  # this file alone: a package of an older version
+        name = f"{__package__ or ''}.view_keep".lstrip(".")
+        importlib.import_module(name).of_training(tr, track)
+
+
 SAMPLES = "samples.npz"  # in the folder of a trial: what the network did on every sample
 
 
@@ -1475,6 +1488,7 @@ def report_final(tr) -> None:
     print("test:", test)
     track = track_dir()
     if track is not None:
+        _keep_view(tr, track)
         params = sum(p.numel() for p in tr.model.parameters())
         save_samples(track / SAMPLES, samples)  # `dlnet benchmark` pairs two networks with it
         # the environment: what a research pack needs to pick the tolerance of a number

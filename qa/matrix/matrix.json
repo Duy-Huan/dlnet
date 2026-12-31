@@ -3275,6 +3275,7 @@
     "cli:design:--val-per-class",
     "cli:design:--val-region",
     "cli:design:--valid-max",
+    "cli:design:--view-mb",
     "cli:design:--wavelengths",
     "cli:design:--x-key",
     "cli:design:--y-key",
@@ -3283,7 +3284,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_design DONE ok=102 bad=0"
+    "stdout contains: CLI_design DONE ok=103 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -3301,7 +3302,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 426,
+   "timeout": 429,
    "title": "`dlnet design`: help, every subcommand and option is accepted"
   },
   {
@@ -4134,6 +4135,7 @@
     "cli:plan:--val-per-class",
     "cli:plan:--val-region",
     "cli:plan:--valid-max",
+    "cli:plan:--view-mb",
     "cli:plan:--wavelengths",
     "cli:plan:--x-key",
     "cli:plan:--y-key",
@@ -4142,7 +4144,7 @@
    ],
    "expect": [
     "exit 0",
-    "stdout contains: CLI_plan DONE ok=103 bad=0"
+    "stdout contains: CLI_plan DONE ok=104 bad=0"
    ],
    "group": "CLI",
    "human_steps": "",
@@ -4160,7 +4162,7 @@
     "lib.py"
    ],
    "tier": "automated",
-   "timeout": 429,
+   "timeout": 432,
    "title": "`dlnet plan`: help, every subcommand and option is accepted"
   },
   {
@@ -26832,6 +26834,10 @@
     "ui:api:/api/toolbox/run_plot",
     "ui:api:/api/tools",
     "ui:api:/api/update/check",
+    "ui:api:/api/view",
+    "ui:api:/api/view/figure",
+    "ui:api:/api/view/pictures",
+    "ui:api:/api/view/pixel",
     "ui:api:/api/workspace",
     "ui:asset:js/api.js",
     "ui:asset:js/charts.js",
@@ -26874,6 +26880,7 @@
     "ui:asset:js/pages/workspace.js",
     "ui:asset:js/router.js",
     "ui:asset:js/scores.js",
+    "ui:asset:js/viewer.js",
     "ui:form:advise",
     "ui:form:benchmark",
     "ui:form:chat",

@@ -18,6 +18,7 @@ from . import (
     ui_paper,
     ui_tasks,
     ui_toolbox,
+    ui_view,
 )
 from . import projects_service as ps
 from .ui_app import browse, reveal
@@ -125,6 +126,10 @@ _GET_ROUTES = {
     "/api/toolbox/run_plot": lambda app, q, body: ui_toolbox.run_plot(
         app.ws.root, q.get("run", ""), q.get("name", "")
     ),
+    "/api/view": lambda app, q, body: ui_view.about(app.ws, q),
+    "/api/view/pictures": lambda app, q, body: ui_view.pictures(app.ws, q),
+    "/api/view/pixel": lambda app, q, body: ui_view.pixel(app.ws, q),
+    "/api/view/figure": lambda app, q, body: ui_view.figure(app.ws, q),
 }  # fmt: skip
 
 

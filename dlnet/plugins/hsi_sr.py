@@ -247,7 +247,7 @@ class HSISuperResolutionPlugin(DomainPlugin):
                                  "the published band edges, which need the wavelengths of the bands; default: orthonormal "
                                  "contiguous band groups")  # fmt: skip
         parser.add_argument("--wavelengths",
-                            help="[hsi_sr --task fusion] wavelength of every band in nm: a text, CSV, .npy, .npz or .mat file "
+                            help="[hsi_sr] wavelength of every band in nm, for --msi-response and for the spectra on the run page: a text, CSV, .npy, .npz or .mat file "
                                  "(default: the array `wavelengths` of the data file)")  # fmt: skip
         parser.add_argument("--msi-noise-snr", type=float, metavar="DB",
                             help="[hsi_sr --task fusion] add white Gaussian noise of this SNR to the multispectral image")  # fmt: skip
@@ -289,6 +289,9 @@ class HSISuperResolutionPlugin(DomainPlugin):
                            EXIT_DATA, error_id="E-DATA-UNUSABLE")  # fmt: skip
         d["diffusion_steps"] = steps
         d["keys"] = {"cube_key": key}
+        d["wavelengths"] = hsi_sr_data.known_wavelengths(
+            args.data, d["out_dim"], getattr(args, "wavelengths", None)
+        )
         i, said = d["info"], []
         warnings = [WARNINGS[i["split_by"]]] if i["split_by"] in WARNINGS else []
         d["warnings"] = warnings
@@ -473,6 +476,7 @@ class HSISuperResolutionPlugin(DomainPlugin):
                 up = hsi_sr_data.blocks(data, sp, up)
                 res[sp] = sr_metrics(data["y_raw"][sp], up, data["scale"])
                 res["samples"][sp] = samples_from(data, sp, up)
+            res["pred"] = up  # of the test part (dlnet/view.py)
             res["seconds"] = round(time.time() - t0, 2)
             out.append(res)
         if fusion:
@@ -484,7 +488,9 @@ class HSISuperResolutionPlugin(DomainPlugin):
             for sp in ("va", "te"):  # the chosen setting once more: what it did on every tile
                 x = self._packed(data, sp)
                 pred = hsi_fusion_ref.fuse(basis, resp, x[:, :bands], x[:, bands:], low["prior"])
-                low["samples"][sp] = samples_from(data, sp, hsi_sr_data.blocks(data, sp, pred))
+                found = hsi_sr_data.blocks(data, sp, pred)
+                low["samples"][sp] = samples_from(data, sp, found)
+            low["pred"] = found
             out.append(low)
         else:
             out.append(self._back_projection(data))

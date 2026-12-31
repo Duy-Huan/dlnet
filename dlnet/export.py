@@ -9,7 +9,7 @@ import shutil
 from fnmatch import fnmatch
 from pathlib import Path
 
-from . import jsonsafe, manifest, paired, plain_words, sr_start, standalone
+from . import jsonsafe, manifest, paired, plain_words, sr_start, standalone, view
 from .cli_util import EXIT_FAIL, CliError, log
 from .novelty import markdown as novelty_md
 
@@ -440,6 +440,7 @@ def _clear_old(out: Path, packages: list[str]) -> None:
     for p in (out / n for n in _OWN):
         if p.is_file():
             p.unlink()
+    view.remove(out)
     with contextlib.suppress(OSError):  # it holds other files, or is not there
         (out / "reference").rmdir()
     for d in (out / n for n in packages):
@@ -508,6 +509,7 @@ def _write_model_files(d, i, cfg, plugin, data) -> str:
     shutil.copy(
         HERE / "mlflow_log.py", d / "mlflow_log.py"
     )  # core.py imports it when MLflow is switched on
+    shutil.copy(HERE / "view_keep.py", d / "view_keep.py")  # the picture of a tracked training
     shutil.copy(HERE / "inference.py", d / "inference.py")
     for name, src in plugin.extra_files.items():
         shutil.copy(src, d / name)
@@ -829,6 +831,7 @@ def _export(out, plugin, data, prof, chosen, reference, seed, epochs_recipe, ext
         ) | versus
         for i, (r, versus) in enumerate(zip(chosen, _paired_rows(chosen), strict=True), 1)
     ]  # fmt: skip
+    view.write(out, data, chosen, rows)
     ref_rows = [
         {
             "name": x["name"],

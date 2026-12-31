@@ -3,6 +3,7 @@
 import { tool } from "../api.js";
 import { clickRow, crumbs, ctaLink, empty, head, rowLink, table } from "../components.js";
 import { S, ago, fmt, h, poll, put, statusEl, t } from "../core.js";
+import { viewerBox } from "../viewer.js";
 
 /** A table under its heading. */
 const part = (title, ...kids) => h("section", {}, h("h2", {}, title), kids);
@@ -44,13 +45,14 @@ function suiteParts(s) {
   ];
 }
 
-function benchmarkParts(g) {
+function benchmarkParts(g, pictures) {
   const score = (x) => (x && typeof x.mean === "number" ? fmt(x.mean) + (typeof x.sd === "number" ? " ±" + fmt(x.sd) : "") : "—");
   const rows = (g.analysis || {}).table || [];
   return [
     h("p", {}, statusEl(g.status), " · ", t("bench.trainings", { n: g.progress.decided, m: g.progress.total }), g.error ? h("span", { class: "sub" }, g.error) : null),
     g.status === "done" && g.deleted.length ? h("p", { class: "hint" }, t("bench.deleted", { n: g.deleted.length })) : null,
     rows.length ? grid([t("bench.method"), t("runs.col.val"), t("runs.col.test")], rows.map((r) => [r.name, score(r.val), score(r.test)])) : null,
+    pictures.of(g.status),
     part(t("bench.report"), h("pre", { class: "code" }, g.markdown)),
   ];
 }
@@ -60,6 +62,7 @@ export async function viewBenchmark(main, name) {
   const { suites } = await tool("dlnet_benchmark", { action: "list" });
   const isSuite = suites.some((s) => s.id === name);
   const load = () => tool("dlnet_benchmark", isSuite ? { action: "suite_show", suite: name } : { action: "show", benchmark: name });
+  const pictures = viewerBox("benchmark/" + name);
   const at = location.hash;
   const here = () => S.view === "results/benchmark" && location.hash === at;
   let last = "";
@@ -67,7 +70,7 @@ export async function viewBenchmark(main, name) {
     const now = JSON.stringify(g);
     if (now === last || !here()) return false;  // nothing new: keep the reader's place
     last = now;
-    put(main, ...top(g), ...(isSuite ? suiteParts(g) : benchmarkParts(g)));
+    put(main, ...top(g), ...(isSuite ? suiteParts(g) : benchmarkParts(g, pictures)));
     return true;
   };
   const busy = (g) => (isSuite ? g.cells.some((c) => c.status === "running") : g.status === "running");

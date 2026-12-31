@@ -3,6 +3,7 @@ import { act, clickRow, copy, crumbs, ctaLink, empty, head, plotFigure, rowLink,
 import { picker } from "../compare.js";
 import { budgetSeconds, optionOf } from "../forms.js";
 import { S, busy, bytes, commandText, count, duration, fmt, h, oneLine, poll, put, reload, statusText, t } from "../core.js";
+import { viewerBox } from "../viewer.js";
 import { noiseLegend, score, uneven, verdictKey, verdictLine, vsCell, vsReference } from "../scores.js";
 import { verdictText } from "./runs.js";
 
@@ -280,6 +281,7 @@ async function noRunYet(main, name) {
 
 export async function viewRun(main, name) {
   let prev = null;     // the detail of the last full render
+  const pictures = viewerBox("run/" + name);
   let live = null;     // the progress area of a running design: the only part a poll rewrites
   const mine = () => S.view === "results/run";
   function render(d) {
@@ -309,6 +311,7 @@ export async function viewRun(main, name) {
       const files = (d.files || []).filter((f) => f.type === "file");
       const svg = files.find((f) => f.path.endsWith("/architecture.svg") && f.path.includes("/" + top.name + "/"));
       const pkg = (run.path || "runs/" + name) + "/" + top.name;
+      kids.push(pictures.of(top.name + "|" + top.val_mean + "|" + (run.finished || "")));
       kids.push(spaceMap(b), topTabs(name, top.name, pkg, svg, b.task), h("section", {}, h("h2", {}, t("run.files")), h("div", { class: "list" },
         files.filter((f) => /\/(leaderboard\.md|results\.tex|baselines\.ipynb)$/.test(f.path) || /\/top\d+_[^/]+\/(model\.py|report\.md|train\.py)$/.test(f.path))
           .slice(0, 14).map((f) => h("a", { class: "item", href: fileUrl(f.path), target: "_blank", rel: "noopener" },

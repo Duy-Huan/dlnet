@@ -767,6 +767,7 @@ propose Top-K deep learning baselines for a dataset
 | `--seed` |  | `0` | random seed (split, sampling, initialisation) |
 | `-o`, `--out` |  | `dlnet_out` | output folder: leaderboard + one package per baseline (env DLNET_OUT) |
 | `--no-cache` |  |  | do not reuse finished runs of --out |
+| `--view-mb` |  | `25` | [hsi, hsi_sr, image_restoration] MB of pictures of the test region to keep in --out, for the run page; a larger region is cut to its middle; 0 = none (env DLNET_VIEW_MB) |
 | `--json` |  |  | print the result as JSON on stdout (progress goes to stderr) |
 | `-b`, `--budget` |  | `5m` | budget of the whole run: wall clock: 90s, 10m, 2h, 1h30m (a bare number such as 300 means seconds) or training epochs: 400ep (reproducible) (env DLNET_BUDGET) |
 | `-k`, `--topk` |  | `3` | number of exported baselines |
@@ -850,7 +851,7 @@ propose Top-K deep learning baselines for a dataset
 | `--diffusion-steps` |  | `0` | [hsi_sr] add conditional diffusion candidates (SR3 conditioning and noise schedule, x0-residual prediction) scored on DDIM samples of this many steps (0 = none). Sampling the validation split costs steps x a forward pass per tile, every time a candidate is scored |
 | `--msi-bands` |  | `4` | [hsi_sr --task fusion] channels of the simulated multispectral image |
 | `--msi-response` |  |  | [hsi_sr --task fusion] spectral response: a file (msi channels x bands) as .npy/.npz/.mat, or ikonos3, ikonos4, worldview2 (8 channels), worldview3 (16 channels): smooth curves from the published band edges, which need the wavelengths of the bands; default: orthonormal contiguous band groups |
-| `--wavelengths` |  |  | [hsi_sr --task fusion] wavelength of every band in nm: a text, CSV, .npy, .npz or .mat file (default: the array `wavelengths` of the data file) |
+| `--wavelengths` |  |  | [hsi_sr] wavelength of every band in nm, for --msi-response and for the spectra on the run page: a text, CSV, .npy, .npz or .mat file (default: the array `wavelengths` of the data file) |
 | `--msi-noise-snr` |  |  | [hsi_sr --task fusion] add white Gaussian noise of this SNR to the multispectral image |
 | `--noise` |  |  | [image_restoration] the noise that is added: white (default); for cubes also per-band (Gaussian with a level for every band), stripes, deadlines, impulse (salt and pepper) and mixture: per-band noise plus that damage on a third of the bands (one of: white, per-band, stripes, deadlines, impulse, mixture) |
 | `--noise-sigma` |  |  | [image_restoration] standard deviation of the Gaussian noise on the 0-255 scale (default for denoising: 25); for noise per band a list of levels to draw from (default: 10,30,50,70) |
@@ -875,6 +876,7 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--seed` |  | `0` | random seed (split, sampling, initialisation) |
 | `-o`, `--out` |  | `dlnet_out` | output folder: leaderboard + one package per baseline (env DLNET_OUT) |
 | `--no-cache` |  |  | do not reuse finished runs of --out |
+| `--view-mb` |  | `25` | [hsi, hsi_sr, image_restoration] MB of pictures of the test region to keep in --out, for the run page; a larger region is cut to its middle; 0 = none (env DLNET_VIEW_MB) |
 | `--json` |  |  | print the result as JSON on stdout (progress goes to stderr) |
 | `-b`, `--budget` |  | `5m` | budget of the whole run: wall clock: 90s, 10m, 2h, 1h30m (a bare number such as 300 means seconds) or training epochs: 400ep (reproducible) (env DLNET_BUDGET) |
 | `-k`, `--topk` |  | `3` | number of exported baselines |
@@ -958,7 +960,7 @@ estimate a design run before starting it: candidates, time, papers, the score to
 | `--diffusion-steps` |  | `0` | [hsi_sr] add conditional diffusion candidates (SR3 conditioning and noise schedule, x0-residual prediction) scored on DDIM samples of this many steps (0 = none). Sampling the validation split costs steps x a forward pass per tile, every time a candidate is scored |
 | `--msi-bands` |  | `4` | [hsi_sr --task fusion] channels of the simulated multispectral image |
 | `--msi-response` |  |  | [hsi_sr --task fusion] spectral response: a file (msi channels x bands) as .npy/.npz/.mat, or ikonos3, ikonos4, worldview2 (8 channels), worldview3 (16 channels): smooth curves from the published band edges, which need the wavelengths of the bands; default: orthonormal contiguous band groups |
-| `--wavelengths` |  |  | [hsi_sr --task fusion] wavelength of every band in nm: a text, CSV, .npy, .npz or .mat file (default: the array `wavelengths` of the data file) |
+| `--wavelengths` |  |  | [hsi_sr] wavelength of every band in nm, for --msi-response and for the spectra on the run page: a text, CSV, .npy, .npz or .mat file (default: the array `wavelengths` of the data file) |
 | `--msi-noise-snr` |  |  | [hsi_sr --task fusion] add white Gaussian noise of this SNR to the multispectral image |
 | `--noise` |  |  | [image_restoration] the noise that is added: white (default); for cubes also per-band (Gaussian with a level for every band), stripes, deadlines, impulse (salt and pepper) and mixture: per-band noise plus that damage on a third of the bands (one of: white, per-band, stripes, deadlines, impulse, mixture) |
 | `--noise-sigma` |  |  | [image_restoration] standard deviation of the Gaussian noise on the 0-255 scale (default for denoising: 25); for noise per band a list of levels to draw from (default: 10,30,50,70) |

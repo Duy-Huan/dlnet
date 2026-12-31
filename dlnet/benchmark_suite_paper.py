@@ -389,7 +389,8 @@ def _repeat(folder: Path, g: dict) -> dict:
 def page(folder: Path, g: dict, sel: dict) -> dict:
     """Everything the page shows of one selection. `folder`: that of the suite or the benchmark."""
     out = {"id": g["id"], "suite": "state" not in g, "done": g["done"], "total": g["total"],
-           "claims": claims.findings(g), "repeat": _repeat(folder, g), "choices": None, "table": None, "figure": None}  # fmt: skip
+           "claims": claims.findings(g), "cells": [{k: c[k] for k in ("cell", "benchmark")} for c in g["cells"] if c["result"]],
+           "repeat": _repeat(folder, g), "choices": None, "table": None, "figure": None}  # fmt: skip
     if g["done"]:
         fig = figure(g, sel)
         out |= {"choices": choices(g), "selected": sel, "table": table(g, sel), "caption": caption(g, sel),

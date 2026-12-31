@@ -18,7 +18,7 @@ from typing import ClassVar
 import numpy as np
 import torch
 
-from .. import importers, restoration_data, sr_start, zoo
+from .. import hsi_sr_data, importers, restoration_data, sr_start, zoo
 from ..cli_util import EXIT_DATA, CliError
 from ..zoo import families, space
 from ..zoo.core import OPS
@@ -324,6 +324,7 @@ class ImageRestorationPlugin(DomainPlugin):
                 raise CliError(msg, error_id="E-OPTION-VALUE") from None
             raise CliError(msg, EXIT_DATA, error_id="E-DATA-UNUSABLE") from None
         d["keys"] = keys
+        d["wavelengths"] = hsi_sr_data.known_wavelengths(args.data, d["out_dim"])
         i = d["info"]
         print(f"[image_restoration] {i['cubes']} image(s) {i['cube_shape']}: train {i['n_train']} patches of {i['patch']} "
               f"px / val {i['n_val']} / test {i['n_test']} of {i['eval_size'][0]} x {i['eval_size'][1]} px")  # fmt: skip

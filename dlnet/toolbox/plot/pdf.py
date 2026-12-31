@@ -130,6 +130,14 @@ def _number(text: str | None, what: str, default: float = 0.0) -> float:
     return float(text.strip().removesuffix("px"))
 
 
+def _side(root: ET.Element, name: str, default: float = 0.0) -> float:
+    """A side of the whole figure in pixels: a page of a paper is also given in cm."""
+    text = root.get(name, "").strip()
+    if re.fullmatch(NUMBER + "cm", text):
+        return float(text.removesuffix("cm")) * 96 / 2.54
+    return _number(root.get(name), name, default)
+
+
 def _declarations(text: str) -> dict[str, str]:
     pairs = (part.split(":", 1) for part in text.split(";") if part.strip())
     return {name.strip(): value.strip() for name, value in pairs}
@@ -432,11 +440,11 @@ def pdf_from_svg(svg: str) -> bytes:
         raise ValueError(f"PDF: <{root.tag}> is not an SVG figure")
     box = [float(x) for x in re.findall(NUMBER, root.get("viewBox", ""))]
     if len(box) != 4:
-        box = [0.0, 0.0, _number(root.get("width"), "width"), _number(root.get("height"), "height")]
+        box = [0.0, 0.0, _side(root, "width"), _side(root, "height")]
     if min(box[2:]) <= 0:
         raise ValueError("PDF: the figure has no size (viewBox, or width and height)")
     # a width of another shape than the viewBox leaves an empty border in a browser; a page has none
-    scale = PT * _number(root.get("width"), "width", box[2]) / box[2]
+    scale = PT * _side(root, "width", box[2]) / box[2]
     page = _Page(_style_sheet("".join(tags["style"])))
     page.draw(root, {**START, **page.rules.get("svg", {})})
     height = scale * box[3]

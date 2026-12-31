@@ -427,6 +427,10 @@ def test_the_page_of_a_suite_is_what_was_chosen(space):
     assert page["selected"]["part"] == "test" and page["done"] == page["total"] == 4
     assert page["repeat"]["name"] == "tiny.yaml" and "plugin: hsi_sr" in page["repeat"]["file"]
     assert page["repeat"]["made"][0]["versions"] == "dlnet 2.22.0, torch 2.9"
+    assert len(page["cells"]) == 4 and page["cells"][0] == {
+        "cell": "a.x2",
+        "benchmark": "tiny.a.x2",
+    }
     assert page["figure"]["svg"].startswith("<svg") and "<style" not in page["figure"]["svg"]
     q = {"name": "tiny", "metrics": '["sam"]', "methods": '["bicubic"]', "part": "val", "conditions": '["x4"]'}  # fmt: skip
     page = ui_paper.show(space.app, q)
