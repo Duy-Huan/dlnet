@@ -8,7 +8,16 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from . import __version__, cli_schema, exp_service, mcp_tools, start_flow, ui_examples, ui_toolbox
+from . import (
+    __version__,
+    cli_schema,
+    exp_service,
+    mcp_tools,
+    start_flow,
+    ui_examples,
+    ui_tasks,
+    ui_toolbox,
+)
 from . import projects_service as ps
 from .ui_app import browse, reveal
 from .ui_state import load_state, mcp_settings, save_mcp_settings
@@ -144,6 +153,9 @@ _POST_ROUTES = {
     "/api/examples/open": lambda app, q, body: ui_examples.open_example(app, body),
     "/api/examples/run": lambda app, q, body: ui_examples.run(app, body),
     "/api/examples/run_all": lambda app, q, body: ui_examples.run_all(app, body),
+    # New design: what to do with a file, and where the score of the run will come from
+    "/api/task/choices": lambda app, q, body: ui_tasks.question(app, body),
+    "/api/task/parts": lambda app, q, body: ui_tasks.parts(app, body),
 }  # fmt: skip
 
 

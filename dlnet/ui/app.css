@@ -488,3 +488,41 @@ ol.gate .hint { margin-top: 2px; }
 .map-count { display: block; font-size: var(--fs-sm); color: var(--muted); }
 .map-bar { display: block; width: 100%; height: 4px; margin-top: 6px; accent-color: var(--accent); }
 .map-cell.map-off .map-bar { accent-color: var(--line-strong); }
+/* New design: what to do with a file, its settings, and where the score comes from (pages/new_task.js) */
+.task-cards { border: 0; padding: 0; margin: 0 0 16px; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.task-cards legend { font-size: 15px; font-weight: 600; padding: 0; margin-bottom: 10px; overflow-wrap: anywhere; }
+.task-cards > .alert { grid-column: 1 / -1; margin: 0; }
+.task-card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; align-content: start; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 10px; cursor: pointer; }
+.task-card:hover:not(.off) { background: var(--sunken); }
+.task-card.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.task-card.off { border-style: dashed; cursor: not-allowed; }
+.task-card:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.task-card input { margin: 3px 0 0; accent-color: var(--accent); }
+.task-card .hint { grid-column: 2; margin: 0; }
+.task-title { font-weight: 600; }
+.task-card.off .task-title { color: var(--muted); }
+.task-why { display: block; margin-top: 4px; color: var(--text); overflow-wrap: anywhere; }
+.task-settings { margin-top: 16px; }
+.task-settings .field > span.mono { font-family: inherit; }
+.task-settings .field > .hint { font-weight: 400; }
+.task-settings ul.hint { padding-left: 18px; }
+.task-score { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; margin-top: 12px; }
+.task-score.no-picture { grid-template-columns: minmax(0, 1fr); }
+.task-scene { display: block; width: 100%; max-height: 560px; }
+.task-box { fill: none; stroke: #FFFFFF; stroke-width: 3; vector-effect: non-scaling-stroke; }
+.task-box.is-val { stroke-dasharray: 8 5; }
+.task-box-name { fill: #FFFFFF; stroke: #000000; stroke-width: 4; vector-effect: non-scaling-stroke; paint-order: stroke; font-weight: 600; }
+.task-legend { list-style: none; padding: 0; margin: 10px 0 0; font-size: 12px; }
+.task-legend li { display: flex; gap: 8px; align-items: baseline; margin-bottom: 4px; }
+.task-swatch { display: inline-block; width: 14px; height: 14px; flex: none; border: 1px solid var(--line-strong); vertical-align: -2px; }
+.task-swatch.is-test { border: 2px solid var(--text); }
+.task-swatch.is-val { border: 2px dashed var(--text); }
+.task-facts { margin: 0; }
+.task-facts dt { font-size: 12px; color: var(--muted); }
+.task-facts dd { margin: 0 0 10px; overflow-wrap: anywhere; }
+.task-place { margin-top: 12px; }
+.task-maps { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 16px; }
+.task-maps figure { margin: 0; }
+.task-maps img { width: 100%; max-height: 360px; object-fit: contain; image-rendering: pixelated; }
+.task-thumbs img { width: 88px; height: 88px; object-fit: cover; margin: 0 8px 8px 0; border-radius: 6px; }
+@media (max-width: 860px) { .task-score { grid-template-columns: minmax(0, 1fr); } }

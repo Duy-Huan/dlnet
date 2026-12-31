@@ -36,6 +36,7 @@ export async function viewHome(main, rest, params) {
     dataField.hidden = !files.length;
     put(dataSel, files.map((f) => h("option", { value: f.path, selected: f.path === st.data ? "selected" : null }, f.path)));
     more.href = "#/home/new" + (st.data ? "?data=" + encodeURIComponent(st.data) : "");
+    go.textContent = ext(st.data) === ".mat" ? t("task.home_open") : t("home.design");
     go.disabled = !st.data || st.busy;
   }
   async function take(list) {
@@ -53,7 +54,7 @@ export async function viewHome(main, rest, params) {
     st.target = "";
     st.cols = [];
     targetField.hidden = true;
-    hint.textContent = ext(st.data) === ".mat" ? t("home.mat_hint") : "";
+    hint.textContent = ext(st.data) === ".mat" ? t("task.home_hint") : "";
     if (!isTable(st.data)) return;
     try {
       const cols = await csvColumns(st.data);
@@ -65,7 +66,7 @@ export async function viewHome(main, rest, params) {
     } catch (e) { if (mine === seq) hint.textContent = e.message; }
   }
   async function design() {
-    if (ext(st.data) === ".mat") { location.hash = "#/home/new?data=" + encodeURIComponent(st.data); return; }  // a cube needs its ground truth
+    if (ext(st.data) === ".mat") { location.hash = "#/home/new?data=" + encodeURIComponent(st.data); return; }  // a scene can be used for several things
     st.busy = true;
     errBox.hidden = true;
     drawData();

@@ -6,6 +6,7 @@ else than what is trained. `facts` makes the dictionary (`dlnet start --json`), 
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import numpy as np
@@ -202,6 +203,201 @@ def lines(f: dict) -> list[str]:
     return [f"{title:<12} {f[key]}" for key, title in ROWS]
 
 
+# ------------------------------------------------------------- what can be done with these data
+
+# what marks a label file, and what only names a version of the same scene (Indian_pines_corrected.mat);
+# the page has the same words in ui/js/forms.js
+GT_WORDS = ("gt", "groundtruth", "truth", "label", "labels")
+SCENE_WORDS = ("ground", "corrected", "cube", "data")
+ARRAY_EXT = (".mat", ".npy", ".npz")
+NEEDS_LABELS = (
+    "It needs labels: a file with one class number per pixel (0 = unknown). Put it next to the scene, "
+    "or choose it under Ground truth."
+)
+
+_BLUR = ("degrade", "blur_sigma", "noise_snr")
+_SHARPER = ("scale", *_BLUR, "sr_base")
+_RESTORE = {"plugin": "image_restoration"}
+
+# what a person can want: title and one sentence (the cards of New design), the same as "to ..." for
+# `dlnet start`, the options of `dlnet design` that say it, and the settings that matter for it
+USES: dict[str, dict] = {
+    "classify_pixels": {
+        "title": "Classify the pixels",
+        "what": "Name the material of every pixel, learned from the pixels you have labelled.",
+        "meaning": "to name the material of every pixel: that needs labels, a file with one class number per "
+        "pixel (0 = unknown), given with --gt",
+        "options": {"plugin": "hsi"},
+        "settings": ("split", "patch"),
+    },
+    "super_resolution": {
+        "title": "Super-resolution",
+        "what": "Make a coarse scene sharper. The coarse one is made from yours, so the truth is known.",
+        "meaning": "to make a coarse scene sharper",
+        "options": {"plugin": "hsi_sr"},
+        "settings": _SHARPER,
+    },
+    "fusion": {
+        "title": "Fusion with a multispectral image",
+        "what": "Make a sharp cube from a coarse one with many bands and a sharp image with few. Both are made "
+        "from your scene.",
+        "meaning": "to make a sharp cube from a coarse one and a sharp image with few bands",
+        "options": {"plugin": "hsi_sr", "task": "fusion"},
+        "settings": ("scale", *_BLUR, "msi_bands"),
+    },
+    "enlarge": {
+        "title": "Enlarge the pictures",
+        "what": "Make small pictures larger. The small ones are made from yours, so the truth is known.",
+        "meaning": "to enlarge small images",
+        "options": {**_RESTORE, "task": "super_resolution"},
+        "settings": _SHARPER,
+    },
+    "denoising": {
+        "title": "Remove noise",
+        "what": "Noise is added to your clean data, and the network learns to take it away.",
+        "meaning": "to remove noise",
+        "options": {**_RESTORE, "task": "denoising"},
+        "settings": ("noise_sigma",),
+    },
+    "deblurring": {
+        "title": "Remove blur",
+        "what": "Your sharp data are blurred, and the network learns to undo it.",
+        "meaning": "to remove blur",
+        "options": {**_RESTORE, "task": "deblurring", "degrade": "gauss"},
+        "settings": ("degrade", "blur_sigma", "blur_length", "noise_sigma"),
+    },
+    "classify_pictures": {
+        "title": "Classify the pictures",
+        "what": "Say what is on a picture, learned from the ones you have sorted or labelled.",
+        "options": {"plugin": "image_classification"},
+        "settings": (),
+    },
+    "segment": {
+        "title": "Give every pixel a class",
+        "what": "Mark what is where on a picture, learned from your masks.",
+        "options": {"plugin": "image_segmentation"},
+        "settings": (),
+    },
+    "autoencoder": {
+        "title": "Describe and redraw",
+        "what": "Put every picture into a short code and draw it again from that code. Nothing is predicted.",
+        "options": {"plugin": "image_reconstruction"},
+        "settings": (),
+    },
+    "predict": {
+        "title": "Predict a column",
+        "what": "Predict `{target}` from the other columns. Rows are drawn at random for the test.",
+        "options": {"plugin": "tabular"},
+        "settings": (),
+    },
+    "predict_future": {
+        "title": "Predict a column, tested on the future",
+        "what": "Learn from the older rows and be tested on the newest ones, by the dates in `{date}`.",
+        "meaning": "to learn from the past and be tested on the future (`{date}` holds dates; now rows are drawn at random)",
+        "options": {"plugin": "tabular"},
+        "settings": (),
+    },
+    "forecast": {
+        "title": "Forecast the next values",
+        "what": "Predict the next values of `{target}` from its last ones.",
+        "meaning": "to predict the next values of `{target}` from its last ones",
+        "options": {"plugin": "forecasting"},
+        "settings": ("lookback", "horizon"),
+    },
+}  # fmt: skip
+
+_SCENE = ("classify_pixels", "super_resolution", "fusion", "denoising", "deblurring")
+_PICTURES = ("enlarge", "denoising", "deblurring")
+# plugin that reads the data without being asked -> its uses; the first is what it does today
+OFFERED = {
+    "hsi": _SCENE,
+    "hsi_sr": _SCENE,
+    "image_reconstruction": ("autoencoder", *_PICTURES),
+    "image_classification": ("classify_pictures", *_PICTURES),
+    "image_segmentation": ("segment", *_PICTURES),
+    "picture": _PICTURES,  # one picture: the detection asks what to do with it
+}
+
+
+def _use(name: str, default: bool = False, why: str = "", options=None, **words) -> dict:
+    """One use as plain values. `default`: what the detection does without any option, so none is set."""
+    u = USES[name]
+    own = dict(u["options"])
+    fill = lambda text: text.format(**words) if words else text
+    return {
+        "id": name, "title": u["title"], "what": fill(u["what"]), "meaning": fill(u.get("meaning", "")),
+        "possible": not why, "why": why, "default": default and not why, "settings": list(u["settings"]),
+        "plugin": own["plugin"], "task": own.get("task"), "time": bool((options or {}).get("time")),
+        "labels": name == "classify_pixels",  # the only one that reads a label map
+        "options": {k: v for k, v in own.items() if not (default and k == "plugin")} | (options or {}),
+    }  # fmt: skip
+
+
+def uses(kind: str, cubes: int = 1, bands: int | None = None, gt: str | None = None, key: str | None = None) -> list[dict]:  # fmt: skip
+    """What can be done with data that the plugin `kind` reads. `cubes` and `bands` of a scene; `gt`: its
+    labels ("" = they are in the file, None = there are none); `key`: the name of its cube where a reader has to
+    be told. `dlnet start` and the page take their words from here."""
+    out = []
+    for name in OFFERED.get(kind, ()):
+        if name == "classify_pixels":
+            if cubes == 1:
+                options = {"gt": gt} if gt else {}
+                out.append(_use(name, kind == "hsi", NEEDS_LABELS if gt is None else "", options))
+        elif name in ("denoising", "deblurring") and kind in ("hsi", "hsi_sr"):
+            if cubes == 1:
+                use = _use(name, options={"cube_key": key} if key else None)
+                out.append({**use, "settings": ["noise", *use["settings"]]})
+        elif name == "fusion":
+            few = f"It needs a scene with more than 4 bands, this one has {bands}." if bands is not None and bands <= 4 else ""  # fmt: skip
+            out.append(_use(name, why=few))
+        else:
+            first = name == OFFERED[kind][0] or (name, kind) == ("super_resolution", "hsi_sr")
+            out.append(_use(name, first and kind != "picture"))
+    return out
+
+
+def uses_of_table(df, target: str, time_column: str | None = None) -> tuple[list[dict], str | None]:
+    """The same for a table: (uses, its column of dates). The rows of the preview are enough."""
+    import pandas as pd
+
+    from . import tabular_time
+
+    out = [_use("predict", True, target=target)]
+    dates = [c for c in tabular_time.detect_date_columns(df) if c not in target.split(",")]
+    if not dates or time_column:
+        return out, None
+    date = dates[0]
+    out.append(_use("predict_future", options={"time": date}, target=target, date=date))
+    del out[-1]["options"]["plugin"]
+    columns = [c for c in target.split(",") if c in df.columns]
+    numbers = bool(columns) and all(pd.api.types.is_numeric_dtype(df[c]) for c in columns)
+    words = [c for c in df.columns if c not in dates and not pd.api.types.is_numeric_dtype(df[c])]
+    several_series = bool(words) and bool(df[date].duplicated().any())
+    options = {"time": date, **({"series": str(words[0])} if several_series else {})}
+    why = (
+        ""
+        if numbers
+        else f"It needs a column of numbers as the target, and `{target}` holds words."
+    )
+    out.append(_use("forecast", why=why, options=options, target=target))
+    return out, date
+
+
+def labels_near(scene: Path, files) -> Path | None:
+    """The label map that belongs to a scene, among `files`: the same name in the same folder (PaviaU.mat,
+    PaviaU_gt.mat), else the only label file next to the only cube. None: a wrong map is worse than none."""
+    words = lambda p: [w for w in re.split(r"[ _.-]+", p.stem.lower()) if w]
+    marked = lambda p: any(w in GT_WORDS for w in words(p))
+    stem = lambda p: [w for w in words(p) if w not in (*GT_WORDS, *SCENE_WORDS)]
+    if scene.suffix.lower() not in ARRAY_EXT or marked(scene):
+        return None
+    near = [p for p in files if p.parent == scene.parent and p.suffix.lower() in ARRAY_EXT]
+    found = [p for p in near if marked(p)]
+    same = [p for p in found if stem(p) == stem(scene)]
+    alone = len(found) == 1 and sum(not marked(p) for p in near) == 1
+    return same[0] if same else found[0] if alone else None
+
+
 # --------------------------------------------------------------- what else could be meant
 
 
@@ -209,31 +405,34 @@ def _start(source, *more) -> str:
     return command_line("dlnet", "start", "--data", source, *more)
 
 
+def _flags(options: dict) -> list[str]:
+    return [word for k, v in options.items() for word in (f"--{k.replace('_', '-')}", str(v))]
+
+
+def _meant(source, use: dict, target: str | None = None) -> dict:
+    """A use as `dlnet start` names it: what is meant, and the command (`start` where it has the options)."""
+    options = dict(use["options"])
+    if use["id"] == "classify_pixels":
+        options = {"plugin": "hsi", "gt": options.get("gt") or "LABELS.mat"}
+    goal = ["--target", target] if target else []
+    if set(options) <= {"plugin", "task", "time"} and use["id"] != "forecast":
+        return {"meaning": use["meaning"], "command": _start(source, *goal, *_flags(options))}
+    return {"meaning": use["meaning"], "command": command_line("dlnet", "design", "--data", source, *_flags(options), *goal)}  # fmt: skip
+
+
 def _of_table(source: Path, f: dict) -> list[dict]:
     import pandas as pd
 
-    from . import tabular_time
     from .importers import tables
 
     target = ["--target", f["target"]]
     _, df = tables.read_table_preview(source)
-    out = []
-    dates = [c for c in tabular_time.detect_date_columns(df) if c not in f["target"].split(",")]
-    if dates and not f["time_column"]:
-        when = ["--time", dates[0]]
-        f["date_column"] = dates[0]
-        out.append({"meaning": f"to learn from the past and be tested on the future (`{dates[0]}` holds dates; now rows "
-                               "are drawn at random)", "command": _start(source, *target, *when)})  # fmt: skip
-        if f["task"] == "regression":
-            words = [
-                c for c in df.columns if c not in dates and not pd.api.types.is_numeric_dtype(df[c])
-            ]
-            series = (
-                ["--series", str(words[0])] if words and df[dates[0]].duplicated().any() else []
-            )
-            out.append({"meaning": f"to predict the next values of `{f['target']}` from its last ones",
-                        "command": command_line("dlnet", "design", "--data", source, "--plugin", "forecasting",
-                                                *when, *series, *target)})  # fmt: skip
+    found, date = uses_of_table(df, f["target"], f["time_column"])
+    if date:
+        f["date_column"] = date
+    # a column of names could be classes of a series, but no amounts to forecast
+    out = [_meant(source, u, f["target"]) for u in found[1:]
+           if u["possible"] and (u["id"] != "forecast" or f["task"] == "regression")]  # fmt: skip
     if f["classes"] and len(f["classes"]) > 2 and pd.api.types.is_numeric_dtype(df[f["target"]]):
         out.append({"meaning": f"`{f['target']}` is an amount, where 2 is nearer to 3 than to 9, and no name of a class",
                     "command": _start(source, *target, "--task", "regression")})  # fmt: skip
@@ -241,17 +440,6 @@ def _of_table(source: Path, f: dict) -> list[dict]:
         out.append({"meaning": f"the numbers in `{f['target']}` are names of classes, no amounts",
                     "command": _start(source, *target, "--task", "classification")})  # fmt: skip
     return out
-
-
-def _restoration(source, tasks) -> list[dict]:
-    given = ["--plugin", "image_restoration", "--task"]
-    every = {
-        "denoising": ("to remove noise", _start(source, *given, "denoising")),
-        "super_resolution": ("to enlarge small images", _start(source, *given, "super_resolution")),
-        "deblurring": ("to remove blur", command_line("dlnet", "design", "--data", source, *given, "deblurring",
-                                                      "--degrade", "gauss")),
-    }  # fmt: skip
-    return [{"meaning": every[t][0], "command": every[t][1]} for t in tasks]
 
 
 def others(source: str | Path, f: dict, asked: dict) -> list[dict]:
@@ -262,12 +450,8 @@ def others(source: str | Path, f: dict, asked: dict) -> list[dict]:
         return [] if asked.get("task") else _of_table(source, f)
     if asked.get("plugin"):
         return []
-    if name == "image_reconstruction":
-        return _restoration(source, ("denoising", "super_resolution", "deblurring"))
-    if name == "hsi_sr":
-        out = _restoration(source, ("denoising",)) if f["samples"] == 1 else []
-        return [*out, {"meaning": "to name the material of every pixel: that needs labels, a file with one class number "
-                       "per pixel (0 = unknown), given with --gt", "command": command_line("dlnet", "design", "--data", source, "--plugin", "hsi", "--gt", "LABELS.mat")}]  # fmt: skip
+    if name in ("image_reconstruction", "hsi_sr"):
+        return [_meant(source, u) for u in uses(name, cubes=f.get("samples", 1)) if not u["default"]]  # fmt: skip
     if name == "text" and source.suffix.lower() in (".csv", ".tsv") and f.get("label_column"):
         return [{"meaning": "to read it as an ordinary table",
                  "command": _start(source, "--plugin", "tabular", "--target", f["label_column"])}]  # fmt: skip

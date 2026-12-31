@@ -2,6 +2,8 @@ import { api, tool } from "../api.js";
 import { copy, head, importFromComputer, kv, table, toast } from "../components.js";
 import { DATA_EXT, S, bytes, duration, ext, fmt, h, isTable, oneLine, put, reload, t } from "../core.js";
 import { BASIC, BUDGET_RE, autoRunName, cliLine, commands, csvColumns, csvSample, guessGt, guessTarget, guessWhy, optionForm, parseCommand, relPath, userFiles } from "../forms.js";
+import { readable } from "./first_run.js";
+import { adopt, leave, scoreCard, settingsForm, taskCards } from "./new_task.js";
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
@@ -45,12 +47,13 @@ export function validate(v, existing) {
 
 export async function viewNew(main, _rest, params) {
   const files = await userFiles();  // data may live anywhere in the workspace, not only in data/
-  const dataFiles = files.filter((e) => DATA_EXT.includes(ext(e.path)));
+  const dataFiles = readable(files).map((path) => files.find((f) => f.path === path) || { path });  // a folder of pictures too
   const cards = files.filter((e) => /\.ya?ml$/i.test(e.path));
   const existing = new Set(((await api("GET", "/api/runs")).runs || []).map((x) => x.name));
   const st = { data: params.data || (dataFiles[0] || {}).path || "", gt: "", gtTouched: false, name: "", budget: "10m", topk: 3,
-    papers: new Set(), recipe: false, plugin: null, extra: {}, target: "", cols: [], task: "" };
-  const ui = { detecting: false, detectFailed: false, starting: false };
+    papers: new Set(), recipe: false, plugin: null, extra: {}, target: "", cols: [], task: "",
+    choices: [], card: "", against: [], asked: params.task || "", set: {} };  // set: the options the card has put in
+  const ui = { detecting: false, detectFailed: false, starting: false, drawn: null };
   if (!dataFiles.length) {
     put(main, head(t("new.title"), t("new.lead")), h("div", { class: "empty" }, t("new.no_data"), " ",
       h("a", { href: "#/projects/files" }, t("new.go_files")), " ",
@@ -58,7 +61,9 @@ export async function viewNew(main, _rest, params) {
     return;
   }
   const design = (await commands()).find((c) => c.name === "design");
-  const advanced = design.options.filter((o) => !BASIC.includes(o.dest));
+  const card = () => st.choices.find((c) => c.id === st.card);
+  const basic = design.options.filter((o) => !BASIC.includes(o.dest));
+  const advanced = () => basic.filter((o) => !(card() ? card().settings : []).includes(o.dest));
   if (params.from) {  // "Start again with these settings": the command of that run fills the form
     try {
       const old = (await api("GET", "/api/run/" + encodeURIComponent(params.from))).run || {};
@@ -70,7 +75,7 @@ export async function viewNew(main, _rest, params) {
       if (v.budget) st.budget = v.budget;
       if (v.topk) st.topk = v.topk;
       if (v.papers) { st.papers = new Set(v.papers.map((p) => relPath(p, root))); st.recipe = !!v.paper_recipe; }
-      for (const o of advanced) if (v[o.dest] !== undefined) st.extra[o.dest] = v[o.dest];
+      for (const o of basic) if (v[o.dest] !== undefined) st.extra[o.dest] = v[o.dest];
     } catch (e) { toast(e.message); }
   }
   // a file that is in no list (deeper than the listing, or outside of the workspace) is still the one used
@@ -79,6 +84,11 @@ export async function viewNew(main, _rest, params) {
   const gtWrap = h("div", { class: "field" });
   const targetWrap = h("div", { class: "field" });
   const taskWrap = h("div", { class: "field" });
+  const cardsBox = h("div");
+  const settingsBox = h("div");
+  const scoreBox = h("div", { "aria-live": "polite" });
+  const advancedBox = h("div");
+  const advancedTitle = h("summary");
   const cmdPre = h("pre", { class: "code" });
   const planBox = h("div");
   const startError = h("div", { class: "alert bad", role: "alert", hidden: true });
@@ -103,7 +113,7 @@ export async function viewNew(main, _rest, params) {
   }
   function values() {
     const v = { data: st.data, budget: st.budget, topk: Number(st.topk) || 3, out: "runs/" + (st.name || autoName()), ...extra() };
-    if (st.gt) v.gt = st.gt;
+    if (st.gt && (!card() || card().labels)) v.gt = st.gt;
     if (st.target && !v.target) v.target = st.target;
     if (st.papers.size) { v.papers = [...st.papers]; if (st.recipe) v.paper_recipe = true; }
     return v;
@@ -115,19 +125,77 @@ export async function viewNew(main, _rest, params) {
   function detectArgs() {
     const a = { data: st.data, ...dataOptions() };
     if (isTable(st.data)) delete a.task;  // the check finds it: "Detected: ..." must not repeat the choice
-    if (st.gt) a.gt = st.gt;
+    if (values().gt) a.gt = st.gt;
     if (st.target) a.target = st.target;
     return a;
   }
-  /** An advanced option changed: the data is read again when the check depends on it, once the typing has stopped. */
+  /** An option changed: the data is read again when the check depends on it, once the typing has stopped; the card
+   *  and the picture of the parts are asked for in any case (the server knows which options they depend on). */
   let checked = "";
   let waiting = null;
   function onOption() {
     clearTimeout(waiting);
     S.timers.delete(waiting);
-    if (checked && JSON.stringify(detectArgs()) !== checked) S.timers.add(waiting = setTimeout(() => detect(true), 700));
+    const again = async () => {
+      if (!checked || JSON.stringify(detectArgs()) !== checked) return detect(true);
+      const mine = seq;
+      try { await askTask(mine); } catch (e) { return toast(e.message); }
+      if (mine === seq && !ui.detectFailed) await drawParts();
+    };
+    S.timers.add(waiting = setTimeout(again, 700));
     update();
   }
+  /** The cards for this file, and the one that is on; its options go into the form. */
+  async function askTask(mine) {
+    const ask = () => api("POST", "/api/task/choices", { data: st.data, gt: st.gt, target: st.target, values: values(), task: st.asked });
+    const take = (r) => Object.assign(st, { choices: r.choices, card: r.chosen || "", against: r.against });
+    let r = await ask();
+    if (mine !== seq) return;
+    take(r);
+    const sent = JSON.stringify(values());
+    if (card()) putOptions(false);
+    if (JSON.stringify(values()) !== sent) {  // what contradicts the card is known only when its options are in
+      r = await ask();
+      if (mine !== seq) return;
+      take(r);
+    }
+    drawCards(r.name);
+  }
+  /** `byHand`: the user pressed the card, so its label map counts even when "none" was chosen before. */
+  function putOptions(byHand) {
+    const { gt, ...options } = card().options;
+    if (gt && !st.gt && (byHand || !st.gtTouched)) st.gt = gt;
+    adopt(st.extra, st.set, options);
+  }
+  function pick(id) {
+    const before = card();
+    st.asked = st.card = id;
+    leave(st.extra, st.set, before ? before.settings : [], card().settings);
+    putOptions(true);
+    ui.drawn = null;
+    detect(true);
+  }
+  function drawCards(name) {
+    put(cardsBox, st.choices.length ? taskCards(cardsBox, name, st, pick) : null);
+    if (ui.drawn === st.data + " " + st.card) return;  // the form keeps the focus while its values change
+    ui.drawn = st.data + " " + st.card;
+    put(settingsBox, card() ? settingsForm(design.options, card(), st.extra, onOption) : null);
+    drawAdvanced();
+  }
+  function drawAdvanced() {
+    put(advancedTitle, t("new.advanced", { n: advanced().length }));
+    put(advancedBox, optionForm(advanced(), st.extra, onOption));
+  }
+  let drawing = 0;
+  async function drawParts() {
+    const mine = ++drawing;
+    const show = (r) => { if (mine === drawing) put(scoreBox, scoreCard(r, (n) => { st.extra.region_place = n || null; drawAdvanced(); onOption(); }, scoreBox)); };
+    if (!scoreBox.firstChild) show({ loading: true });
+    else scoreBox.setAttribute("aria-busy", "true");
+    try { show(await api("POST", "/api/task/parts", { values: values() })); } catch (e) { show({ error: e.message, next: e.next }); }
+    if (mine === drawing) scoreBox.removeAttribute("aria-busy");
+  }
+  function clearParts() { drawing++; put(scoreBox); scoreBox.removeAttribute("aria-busy"); }
   function autoName() { return autoRunName(st ? st.data : ""); }
   function problems() { return validate({ budget: st.budget, topk: st.topk, name: st.name }, existing); }
   function update() {
@@ -139,10 +207,11 @@ export async function viewNew(main, _rest, params) {
     }
     // a kind of data the user chose is their word: the message stays, the run may start
     const unread = ui.detectFailed && !extra().plugin;
-    const blocked = Object.values(p).some(Boolean) || ui.detecting || unread || ui.starting;
+    const open = st.choices.length > 0 && !st.card && !extra().plugin;  // nothing is chosen yet
+    const blocked = Object.values(p).some(Boolean) || ui.detecting || unread || ui.starting || open;
     runBtn.disabled = blocked;
     estBtn.disabled = blocked;
-    runBtn.title = ui.detecting ? t("new.wait_detect") : unread ? t("new.fix_data") : "";
+    runBtn.title = ui.detecting ? t("new.wait_detect") : open ? t("task.choose_first") : unread ? t("new.fix_data") : "";
   }
   const PRESETS = [
     { b: "5m", label: t("new.preset.quick"), hint: t("new.preset.quick_hint") },
@@ -199,6 +268,17 @@ export async function viewNew(main, _rest, params) {
         drawTarget(sample);
         update();
       }
+      await askTask(mine);
+      if (mine !== seq) return;
+      if (st.choices.length && !st.card && !extra().plugin) {  // what to do with the file is still open
+        ui.detecting = false;
+        put(info, h("p", { class: "hint" }, t("task.choose_first")));
+        clearParts();
+        if (ext(st.data) === ".mat") drawGt();
+        update();
+        return;
+      }
+      update();
       checked = JSON.stringify(detectArgs());
       const p = await tool("dlnet_profile", detectArgs());
       if (mine !== seq) return;
@@ -218,13 +298,15 @@ export async function viewNew(main, _rest, params) {
       }
       ui.detectFailed = true;
       put(info, h("div", { class: "alert warn" }, h("p", {}, t("new.detect_failed", { msg: e.message })),
-        ext(st.data) === ".mat" && !st.gt ? h("p", {}, t("new.gt_need")) : null));
+        ext(st.data) === ".mat" && !st.gt && (!card() || card().labels) ? h("p", {}, t("new.gt_need")) : null));
     }
     if (mine !== seq) return;
     ui.detecting = false;
     if (ext(st.data) === ".mat" || /^hsi/.test(st.plugin || extra().plugin || "")) drawGt();
     else gtWrap.replaceChildren();
     update();
+    if (ui.detectFailed) clearParts();
+    else await drawParts();
   }
   function drawGt() {
     const others = dataFiles.filter((f) => f.path !== st.data && DATA_EXT.includes(ext(f.path)));
@@ -233,6 +315,15 @@ export async function viewNew(main, _rest, params) {
       h("option", { value: "" }, t("new.gt_none")), others.map((f) => h("option", { value: f.path, selected: f.path === st.gt ? "selected" : null }, f.path))),
       h("p", { class: "hint" }, t("new.gt_hint")));
     if (focused) gtWrap.querySelector("select").focus();
+  }
+  /** Another file: what the card of the file before has set goes with it. */
+  function newData() {
+    leave(st.extra, st.set, card() ? card().settings : [], []);
+    Object.assign(st, { choices: [], card: "", against: [], asked: "" });
+    put(cardsBox);
+    put(settingsBox);
+    clearParts();
+    drawAdvanced();
   }
   function toolArgs() {
     const v = values();
@@ -290,16 +381,17 @@ export async function viewNew(main, _rest, params) {
     head(t("new.title"), t("new.lead")),
     h("div", { class: "card" }, h("h2", {}, t("new.input")),
       h("div", { class: "row gap-bottom" },
-        h("select", { class: "grow-1", "aria-label": t("new.input"), onchange: (e) => { st.data = e.target.value; st.gt = ""; st.gtTouched = false; nameInput.placeholder = autoName(); update(); detect(); } },
+        h("select", { class: "grow-1", "aria-label": t("new.input"), onchange: (e) => { st.data = e.target.value; st.gt = ""; st.gtTouched = false; newData(); nameInput.placeholder = autoName(); update(); detect(); } },
           dataFiles.map((f) => h("option", { value: f.path, selected: f.path === st.data ? "selected" : null }, f.path + (f.bytes === undefined ? "" : "  (" + bytes(f.bytes) + ")")))),
         h("button", { type: "button", onclick: () => importFromComputer((p) => { location.hash = "#/home/new?data=" + encodeURIComponent(p); reload(); }) }, t("files.import"))),
-      info, targetWrap, taskWrap, gtWrap),
+      targetWrap, cardsBox, gtWrap, taskWrap, info, settingsBox),
+    scoreBox,
     h("div", { class: "card gap-top" }, h("h2", {}, t("new.output")),
       h("div", { class: "row" }, h("span", { class: "mono muted" }, "runs/"), nameInput), errName,
       h("p", { class: "hint" }, t("new.output_hint")),
       h("h2", { class: "gap-top" }, t("new.budget")), budgets, errBudget, presetHint,
       h("label", { class: "check gap-top-sm" }, t("new.topk"), topkInput), errTopk),
-    h("details", { class: "card gap-top more flush" }, h("summary", {}, t("new.advanced", { n: advanced.length })),
+    h("details", { class: "card gap-top more flush" }, advancedTitle,
       h("h2", {}, t("new.papers")),
       cards.length ? h("div", {}, cards.map((c) => h("label", { class: "check block-check" },
         h("input", { type: "checkbox", checked: st.papers.has(c.path), onchange: (e) => { if (e.target.checked) st.papers.add(c.path); else st.papers.delete(c.path); update(); } }),
@@ -307,12 +399,13 @@ export async function viewNew(main, _rest, params) {
         h("label", { class: "check" }, h("input", { type: "checkbox", checked: st.recipe, onchange: (e) => { st.recipe = e.target.checked; update(); } }), t("new.recipe")))
         : h("p", { class: "hint" }, t("new.no_cards")),
       h("p", { class: "hint" }, t("new.papers_hint"),),
-      h("p", { class: "hint" }, t("new.advanced_hint")), optionForm(advanced, st.extra, onOption)),
+      h("p", { class: "hint" }, t("new.advanced_hint")), advancedBox),
     planBox,
     h("details", { class: "more flush" }, h("summary", {}, t("new.show_command")), cmdPre,
       h("div", { class: "row gap-top-sm" }, h("button", { type: "button", onclick: () => copy(oneLine(cmdPre.textContent)) }, t("new.copy_command")))),
     h("div", { class: "sticky-foot" }, startError, h("div", { class: "row" }, runBtn, estBtn)));
   drawBudgets();
+  drawAdvanced();
   update();
   detect();
 }
