@@ -507,11 +507,14 @@ def methods_of(bench: benchmark.Benchmarks, g: dict, refs: dict) -> list[dict]:
             per = {
                 part: [e[part] for e in seeds.values() if e.get(part)] for part in ("val", "test")
             }
-        whole = t["kind"] == "reference" or len(seeds) == len(g["seeds"])
+        # a benchmark of an older version whose trainings were deleted: the score that decides is what is left
+        only = {part: {"score": t[part]} for part in per} if g.get("deleted") and not seeds and t["kind"] != "reference" else None  # fmt: skip
+        ran = sorted(seeds) or (t["seeds"] if only else [])
+        whole = t["kind"] == "reference" or len(ran) == len(g["seeds"])
         methods.append({
             **{k: t[k] for k in ("id", "name", "kind", "lr", "lr_how", "wd", "batch", "params", "flops", "sec_per_epoch")},
-            "complete": whole and bool(per["val"]), "seeds": sorted(seeds),
-            **{part: _spreads(per[part]) for part in per},
+            "complete": whole and bool(per["val"] or only), "seeds": ran,
+            **(only or {part: _spreads(per[part]) for part in per}),
             "failed": {str(k): v for k, v in t["failed"].items()}, "versus": _versus(rows.get(t["id"])),
         })  # fmt: skip
     return methods
@@ -520,7 +523,7 @@ def methods_of(bench: benchmark.Benchmarks, g: dict, refs: dict) -> list[dict]:
 def device_of(bench: benchmark.Benchmarks, g: dict) -> str | None:
     """The name of the processor or GPU the first training of a benchmark ran on."""
     tid = next((it["trial"] for it in g["items"] if it["trial"]), None)
-    fin = (bench.trials.get(tid).get("final") or {}) if tid else {}
+    fin = (bench._seen(tid).get("final") or {}) if tid else {}
     env = fin.get("env") or {}
     return env.get("gpu") or env.get("device")
 

@@ -489,7 +489,7 @@ def test_the_seeds_and_networks_that_failed_are_in_the_report_not_dropped():
     assert by["b1"]["n"] == 4 and by["b1"]["n_failed"] == 1
     assert any("No comparison for: mlp" in h for h in res["headline"])
     md = bs.markdown({**state, "analysis": res}, res)
-    assert "## Seeds that did not train" in md and "NaN loss" in md
+    assert "## Seeds that did not train" in md and ": seed 3: NaN loss\n" in md
 
 
 def test_hsi_adds_oa_aa_kappa_and_the_accuracy_of_every_class():

@@ -370,7 +370,8 @@ def markdown(s: dict, res: dict) -> str:
             )
     bad = [(t["name"], t["failed"]) for t in res["table"] if t["failed"]]
     if bad:
-        lines += ["", "## Seeds that did not train", ""] + [f"- {n}: {w}" for n, w in bad]
+        said = lambda why: "; ".join(w if int(k) < 0 else f"seed {k}: {w}" for k, w in why.items())
+        lines += ["", "## Seeds that did not train", ""] + [f"- {n}: {said(w)}" for n, w in bad]
     lines += ["", "## How to read this", ""] + [f"- {x}" for x in notes(s, res)]
     return "\n".join(lines) + "\n"
 

@@ -18518,7 +18518,9 @@ def test_bug_338_a_plugin_that_was_chosen_is_not_blocked():
     }
     assert "ui.detectFailed && !extra().plugin" in page
     assert 'tool("dlnet_profile", detectArgs())' in page
-    assert "optionForm(advanced, st.extra, onOption)" in page
+    # a change of any option asks the server again, under the advanced ones and on the card alike
+    assert "optionForm(advanced(), st.extra, onOption)" in page
+    assert "settingsForm(design.options, card(), st.extra, onOption)" in page
     d = _en()
     assert "hsi_sr" in d["new.gt_need"] and "pass --gt" not in d["new.gt_need"]
 
@@ -19144,3 +19146,138 @@ def test_bug_360_a_design_reads_it_as_it_reads_an_older_file(tmp_path):
         got_cube, got_gt = hsi_data.load(str(path))[:2]
         np.testing.assert_array_equal(got_cube, cube)
         np.testing.assert_array_equal(got_gt, gt)
+
+
+# ------------------------------------------------------------------ BUG-361: trainings of a benchmark that were deleted
+
+
+def _bug_361_benchmark(tmp_path, name="b", status="done"):
+    """A finished benchmark of three seeds with made-up scores, and the records of its trainings."""
+    from types import SimpleNamespace
+
+    from dlnet import benchmark
+    from dlnet.service import ServiceError
+
+    views, items = {}, []
+    for net, base in (("original", 30.0), ("b1", 29.0)):
+        for s in range(3):
+            tid = f"tr-261231-10000{s}-{name}{net[-1]}00"
+            both = {"score": base + s / 10, "psnr": base + s / 10, "sam": 3.0 + s / 10}
+            views[tid] = {"id": tid, "status": "succeeded", "error": None, "best_val": both["score"], "seconds": 6.0,
+                          "epochs_done": 3, "final": {"val": both, "test": both, "env": {"gpu": "a GPU"}}}  # fmt: skip
+            items.append({"variant": net, "seed": s, "phase": "eval", "lr": 0.001, "trial": tid, "error": None, "attempts": 0})  # fmt: skip
+    nets = [{"id": "original", "kind": "yours", "name": "net.py:Net", "lr": 0.001}, {"id": "b1", "kind": "baseline", "name": "edsr", "lr": 0.001}]  # fmt: skip
+    folder = tmp_path / "benchmarks" / name
+    folder.mkdir(parents=True)
+    state = {"id": name, "status": status, "seeds": [0, 1, 2], "epochs": 3, "nets": nets, "items": items, "error": None, "created": 1.0,
+             "finished": 2.0, "plugin": "hsi_sr", "task": "super_resolution", "package": "runs/a/top1", "data": "data/x.npy", "hparams": {},
+             "grid": [0.001], "tune": False, "reference": {"package": "runs/a/top1", "name": "edsr"}, "metric": "PSNR", "lr_note": "", "env": {}, "slots": 1}  # fmt: skip
+    (folder / "state.json").write_text(json.dumps(state), encoding="utf-8")
+
+    def get(tid):
+        if tid not in views:
+            raise ServiceError(f"unknown trial {tid!r}", error_id="E-NOT-FOUND")
+        return dict(views[tid])
+
+    ws = SimpleNamespace(root=tmp_path, rel=str)
+    return benchmark.Benchmarks(SimpleNamespace(ws=ws, get=get)), views
+
+
+@pytest.mark.regression
+def test_bug_361_a_deleted_training_does_not_take_the_benchmarks_with_it(tmp_path):
+    """Was: `dlnet trials delete` of one training (they are gigabytes) made `dlnet benchmark list`, the pages
+    Results > Benchmarks and Results > Paper, and the finished benchmark itself end with "unknown trial"."""
+    from dlnet import benchmark_suite as bsu
+    from dlnet import study
+
+    bench, views = _bug_361_benchmark(tmp_path)
+    before = bench.export("b") and bench.get("b")
+    report = (tmp_path / "benchmarks/b/benchmark.md").read_text(encoding="utf-8")
+    methods = bsu.methods_of(bench, before, {})
+    assert before["deleted"] == [] and methods[1]["test"]["sam"]["mean"] == pytest.approx(3.1)
+    gone = next(iter(views))
+    del views[gone]
+    assert [(b["id"], b["decided"], b["total"]) for b in bench.listing()] == [("b", 6, 6)]
+    after = bench.get("b")
+    assert after["deleted"] == [gone]
+    assert after["analysis"] == json.loads(json.dumps(before["analysis"]))  # what it found is kept
+    assert "\n1 of its trainings were deleted: the numbers are those" in study.deleted_note(after)
+    assert study.deleted_note(before) == study.deleted_note({**after, "status": "cancelled"}) == ""
+    page = _js("pages/benchmarks.js")
+    assert (
+        'g.status === "done" && g.deleted.length' in page
+        and "were deleted" in _en()["bench.deleted"]
+    )
+    views.clear()
+    after = bench.get("b")
+    assert len(after["deleted"]) == 6 and after["progress"] == {"decided": 6, "total": 6}
+    assert bsu.methods_of(bench, after, {}) == json.loads(json.dumps(methods))  # every metric
+    assert bsu.device_of(bench, after) is None
+    bench.export("b")  # written again, it says the same
+    assert (tmp_path / "benchmarks/b/benchmark.md").read_text(encoding="utf-8") == report
+    assert bsu.methods_of(bench, bench.get("b"), {}) == json.loads(json.dumps(methods))
+
+
+@pytest.mark.regression
+def test_bug_361_a_benchmark_of_an_older_version_keeps_the_score_that_decides(tmp_path):
+    from dlnet import benchmark_suite as bsu
+
+    bench, views = _bug_361_benchmark(tmp_path)
+    bench.export("b")
+    f = tmp_path / "benchmarks/b/benchmark.json"
+    old = json.loads(f.read_text(encoding="utf-8"))
+    del old["scores"]
+    f.write_text(json.dumps(old), encoding="utf-8")
+    views.clear()
+    mine = bsu.methods_of(bench, bench.get("b"), {})[0]
+    assert mine["complete"] and mine["seeds"] == [0, 1, 2] and list(mine["test"]) == ["score"]
+    assert mine["test"]["score"]["mean"] == pytest.approx(30.1)
+    # nothing was written when it ended (it was cancelled): the reason stands where the score was
+    f.unlink()
+    failed = bench.get("b")["analysis"]["table"][0]["failed"]
+    assert len(failed) == 3 and "was deleted" in failed[0]
+
+
+@pytest.mark.regression
+def test_bug_361_a_running_benchmark_trains_a_deleted_training_again(tmp_path):
+    bench, views = _bug_361_benchmark(tmp_path, status="running")
+    gone = next(iter(views))
+    del views[gone]
+    started = []
+
+    def start(package, data, hp, **kw):
+        started.append((package, hp["seed"]))
+        views["tr-new"] = {"id": "tr-new", "status": "running", "error": None}
+        return views["tr-new"]
+
+    bench.trials.start = start
+    assert bench.get("b")["status"] == "running" and bench.get("b")["deleted"] == []
+    assert started == [("benchmarks/b/nets/original", 0)]
+
+
+@pytest.mark.regression
+def test_bug_361_a_study_keeps_its_results_too(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from dlnet import study
+    from dlnet.service import ServiceError
+
+    bench, views = _bug_361_benchmark(tmp_path)
+    st = study.Studies(SimpleNamespace(ws=bench.ws, get=bench.trials.get, cancel=None))
+    folder = tmp_path / "studies" / "s"
+    folder.mkdir(parents=True)
+    items = [{"variant": "original", "seed": s, "trial": t, "error": None, "attempts": 0} for s, t in enumerate(views)][:3]  # fmt: skip
+    state = {"id": "s", "status": "done", "seeds": [0, 1, 2], "variants": [], "items": items, "package": "p", "data": "d", "created": 1.0,
+             "epochs": 1, "ranked_epochs": 1, "original": {"params": 1, "flops": 1}, "error": None, "finished": 2.0, "hparams": {}}  # fmt: skip
+    (folder / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    st.export("s")
+    before = json.loads(json.dumps(st.get("s")["analysis"]))
+    views.clear()
+    assert st.listing()[0]["decided"] == 3 and st.get("s")["analysis"] == before
+    # a record that cannot be read is told as what it is
+    damaged = ServiceError("trial.json of x cannot be read", error_id="E-PACKAGE-INVALID")
+    monkeypatch.setattr(st.trials, "get", lambda tid: (_ for _ in ()).throw(damaged))
+    assert st._seen("x") == {"id": "x", "status": "deleted", "error": str(damaged)}
+    state["status"] = "running"
+    (folder / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    assert st.cancel("s")["status"] == "cancelled"  # nothing left to stop, and no error

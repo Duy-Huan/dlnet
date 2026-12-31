@@ -1293,6 +1293,10 @@ SPEC: dict[str, tuple[str, object]] = {
         "reason",
         "needs a file in the layout MATLAB 7.3 writes, which the rows do not make; unit tests in test_regression.py",
     ),
+    "BUG-361": (
+        "reason",
+        "needs a finished benchmark whose trainings are deleted, minutes on the machines of the matrix; unit tests in test_regression.py",
+    ),
     "BUG-058": ("rows", ["S8"]),
 }
 

@@ -27,14 +27,13 @@ import numpy as np
 from . import stats
 from .service import ServiceError
 from .sharedlock import Busy, SharedLock
-from .trials import FINAL, FLAGS, Trials, _read, _write, new_folder
+from .trials import ENDED, FLAGS, Trials, _read, _write, new_folder
 
 AMPS = ("auto", "off", "bf16", "fp16")
 AXES = ("lr", "wd", "batch", "epochs", "seed", "amp", "target")
 MODES = ("grid", "random")
 MAX_TRIALS = 200
 BEST_FILE = "best_hparams.json"
-ENDED = (*FINAL, "deleted")  # a trial that needs no slot and no waiting (see `_trial_safe`)
 
 
 def parse_space(text: str | dict | None) -> dict[str, list]:

@@ -21,7 +21,7 @@ import json
 import sys
 import time
 
-from . import benchmark, benchmark_model, benchmark_stats, service, sr_start, trials
+from . import benchmark, benchmark_model, benchmark_stats, service, sr_start, study, trials
 from .cli_util import WORKSPACE_HELP, positive_int, workspace_default
 from .service import ServiceError
 
@@ -247,7 +247,7 @@ def run(args) -> int:
                 raise ServiceError(f"{act} needs the benchmark name", error_id="E-ARGS-INVALID")
             if act == "show":
                 g = bs.get(args.name)
-                _out(args, g, benchmark_stats.markdown(g, g["analysis"]))
+                _out(args, g, benchmark_stats.markdown(g, g["analysis"]) + study.deleted_note(g))
             elif act == "export":
                 files = bs.export(args.name)
                 _out(args, files, "\n".join(files.values()))

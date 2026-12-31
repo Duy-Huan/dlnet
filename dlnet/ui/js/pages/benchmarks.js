@@ -49,6 +49,7 @@ function benchmarkParts(g) {
   const rows = (g.analysis || {}).table || [];
   return [
     h("p", {}, statusEl(g.status), " · ", t("bench.trainings", { n: g.progress.decided, m: g.progress.total }), g.error ? h("span", { class: "sub" }, g.error) : null),
+    g.status === "done" && g.deleted.length ? h("p", { class: "hint" }, t("bench.deleted", { n: g.deleted.length })) : null,
     rows.length ? grid([t("bench.method"), t("runs.col.val"), t("runs.col.test")], rows.map((r) => [r.name, score(r.val), score(r.test)])) : null,
     part(t("bench.report"), h("pre", { class: "code" }, g.markdown)),
   ];

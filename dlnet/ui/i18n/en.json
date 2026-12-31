@@ -71,6 +71,7 @@
  "bench.cells_done": "{n} of {m} done",
  "bench.condition": "Condition",
  "bench.created": "Created",
+ "bench.deleted": "{n} of its trainings were deleted. The numbers are those written when it ended.",
  "bench.empty": "No benchmark yet. The command form starts one; for many scenes choose the action suite.",
  "bench.lead": "Your own network against the usual baselines, trained the same way. A suite puts many scenes and conditions in one table.",
  "bench.marks": "Best bold, second best underlined; mean ± standard deviation over the seeds.",

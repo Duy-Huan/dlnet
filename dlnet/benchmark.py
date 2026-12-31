@@ -33,7 +33,7 @@ from . import benchmark_stats, core, jsonsafe, sr_start, study
 from .export import reference_samples
 from .service import NAME, ServiceError
 from .study_motifs import package_in
-from .trials import FINAL, _read, _write
+from .trials import ENDED, _read, _write
 
 DIR = "benchmarks"
 MIN_SEEDS = study.MIN_SEEDS
@@ -91,6 +91,8 @@ def _hold_samples(folder: Path, nets: list[dict], classical: list[dict]) -> None
 
 
 class Benchmarks(study.Studies):
+    REPORT = "benchmark.json"
+
     def __init__(self, trials):
         super().__init__(trials)
         self.dir = self.ws.root / DIR
@@ -437,7 +439,7 @@ class Benchmarks(study.Studies):
         return True
 
     def _val(self, trial_id: str) -> float | None:
-        t = self.trials.get(trial_id)
+        t = self._seen(trial_id)
         if t["status"] != "succeeded":
             return None
         v = ((t.get("final") or {}).get("val") or {}).get("score", t.get("best_val"))
@@ -451,7 +453,7 @@ class Benchmarks(study.Studies):
                 continue
             tune = [it for it in s["items"] if it["variant"] == n["id"] and it["phase"] == "tune"]
             if all(
-                it["error"] or (it["trial"] and self.trials.get(it["trial"])["status"] in FINAL)
+                it["error"] or (it["trial"] and self._seen(it["trial"])["status"] in ENDED)
                 for it in tune
             ):
                 scores = {it["lr"]: self._val(it["trial"]) if it["trial"] else None for it in tune}
@@ -465,7 +467,7 @@ class Benchmarks(study.Studies):
                     n["lr_how"] = f"searched in {', '.join(f'{g:g}' for g in s['grid'])}"
                     s["items"] += self._eval_items(n["id"], len(s["seeds"]), best)
         states = {
-            id(it): (self.trials.get(it["trial"])["status"] if it["trial"] else None)
+            id(it): (self._seen(it["trial"])["status"] if it["trial"] else None)
             for it in s["items"]
         }
         mine = next(n["id"] for n in s["nets"] if n["kind"] == "yours")
@@ -481,17 +483,17 @@ class Benchmarks(study.Studies):
         )
         if bad or next(n for n in s["nets"] if n["id"] == mine).get("error"):
             why = (
-                bad and (bad["error"] or self.trials.get(bad["trial"])["error"])
+                bad and (bad["error"] or self._seen(bad["trial"])["error"])
             ) or "see the logs of its trials"
             for o in s["items"]:
-                if o["trial"] and states[id(o)] not in FINAL:
+                if o["trial"] and states[id(o)] not in ENDED:
                     self.trials.cancel(o["trial"])
             s.update(status="failed", finished=time.time(),
                      error=f"your network did not train ({why}); there is nothing to compare")  # fmt: skip
             return
         if all(
             n["kind"] == "reference" or n["lr"] is not None or n.get("error") for n in s["nets"]
-        ) and all(it["error"] or states[id(it)] in FINAL for it in s["items"]):
+        ) and all(it["error"] or states[id(it)] in ENDED for it in s["items"]):
             s.update(status="done", finished=time.time())
 
     # ------------------------------------------------------------------ reading
@@ -502,17 +504,25 @@ class Benchmarks(study.Studies):
             {**s, "items": [it for it in s["items"] if it["phase"] == "eval"]}
         )
         decided = sum(
-            bool(it["error"] or (it["trial"] and self.trials.get(it["trial"])["status"] in FINAL))
+            bool(it["error"] or (it["trial"] and self._seen(it["trial"])["status"] in ENDED))
             for it in s["items"]
         )
         return runs, failed, decided
 
     def _extras(self, s: dict) -> dict:
+        """`{net: {seed: every metric}}` from the trainings, and from `benchmark.json` for one that was deleted."""
         out: dict = {}
+        kept: dict | None = None
         for it in s["items"]:
             if it["phase"] != "eval" or not it["trial"]:
                 continue
-            t = self.trials.get(it["trial"])
+            t = self._seen(it["trial"])
+            if t["status"] == "deleted":
+                if kept is None:
+                    kept = (_read(self.dir / s["id"] / self.REPORT) or {}).get("scores") or {}
+                if had := kept.get(it["variant"], {}).get(str(it["seed"])):
+                    out.setdefault(it["variant"], {})[it["seed"]] = had
+                continue
             fin = t.get("final") or {}
             if t["status"] == "succeeded" and fin:
                 out.setdefault(it["variant"], {})[it["seed"]] = {
@@ -549,12 +559,15 @@ class Benchmarks(study.Studies):
             else _read(d / "state.json")
         )
         runs, failed, decided = self._runs(s)
-        res = benchmark_stats.analyze(s, runs, failed, self._extras(s), self._samples(d, s, runs))
+        deleted = self._deleted(s)
+        res = self._kept(d, s, deleted) or benchmark_stats.analyze(
+            s, runs, failed, self._extras(s), self._samples(d, s, runs)
+        )
         for n in s["nets"]:
             for row in res["table"]:
                 if row["id"] == n["id"]:
                     row["tune"] = n.get("tune")
-        return {**s, "progress": {"decided": decided, "total": len(s["items"])}, "analysis": res}
+        return {**s, "deleted": deleted, "progress": {"decided": decided, "total": len(s["items"])}, "analysis": res}  # fmt: skip
 
     def export(self, name: str) -> dict:
         d = self.path(name)
@@ -562,7 +575,8 @@ class Benchmarks(study.Studies):
         res = g["analysis"]
         keep = ("id", "status", "error", "created", "finished", "plugin", "task", "package", "data", "hparams",
                 "seeds", "epochs", "grid", "tune", "reference", "lr_note", "env", "nets")  # fmt: skip
-        (d / "benchmark.json").write_text(jsonsafe.dumps({**{k: g[k] for k in keep}, "analysis": res}, indent=2), encoding="utf-8")  # fmt: skip
+        report = {**{k: g[k] for k in keep}, "analysis": res, "scores": self._extras(g)}
+        (d / self.REPORT).write_text(jsonsafe.dumps(report, indent=2), encoding="utf-8")
         (d / "benchmark.md").write_text(benchmark_stats.markdown(g, res), encoding="utf-8")
         label = f"tab:{re.sub(r'[^A-Za-z0-9]', '', name)}"
         (d / "benchmark.tex").write_text(
