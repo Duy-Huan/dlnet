@@ -16,14 +16,27 @@ HDF5_MAGIC = b"\x89HDF\r\n\x1a\n"
 HDF5_EXTS = frozenset({".h5", ".hdf5", ".he5"})
 
 
-def is_hdf5_file(path: Path) -> bool:
-    """Cheaply check the 8-byte HDF5 magic signature (distinguishes MATLAB 7.3 from v5/v7)."""
+def signature_at(path: Path) -> int | None:
+    """Where the HDF5 signature of a file lies: at byte 0, 512, 1024, 2048, ... (HDF5 File Format Specification
+    3.0, II.A), None when it is no HDF5 file. MATLAB 7.3 always writes 512 bytes of its own before it."""
     if not path.is_file():
-        return False
+        return None
     try:
-        return path.read_bytes()[:8] == HDF5_MAGIC
+        size, at = path.stat().st_size, 0
+        with open(path, "rb") as f:
+            while at < size:
+                f.seek(at)
+                if f.read(len(HDF5_MAGIC)) == HDF5_MAGIC:
+                    return at
+                at = 2 * at or 512
     except OSError:
-        return False
+        pass
+    return None
+
+
+def is_hdf5_file(path: Path) -> bool:
+    """HDF5, whatever its name says; tells a `.mat` of MATLAB 7.3 from v5 and v7."""
+    return signature_at(path) is not None
 
 
 def sniff(path: Path) -> list[Guess]:

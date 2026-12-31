@@ -138,7 +138,7 @@ def test_few_bands_are_no_fusion_and_a_label_map_is_no_scene(tmp_path):
 
 @pytest.mark.parametrize("header", [False, True])
 def test_a_matlab_7_3_file_is_a_scene_too(tmp_path, header):
-    """HDF5 as h5py writes it, and as MATLAB does: behind a header of 512 bytes, which the importer does not see."""
+    """HDF5 as h5py writes it, and as MATLAB does: behind 512 bytes of its own; that one is read like v7."""
     h5py = pytest.importorskip("h5py")
     path = tmp_path / "s.mat"
     with h5py.File(path, "w", userblock_size=512 * header) as f:

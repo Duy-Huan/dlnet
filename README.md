@@ -112,7 +112,7 @@ dlnet doctor --json                                # installation checks for scr
 # tabular
 dlnet design -d data.csv -t label -b 5m -k 3        # short flags; --json prints the result on stdout, logs go to stderr
 
-# hyperspectral (.mat / .npz / .npy; a MATLAB 7.3 file: save it with '-v7')
+# hyperspectral (.mat, also of MATLAB 7.3 / .npz / .npy)
 dlnet design --data cube.mat --gt gt.mat --patch 9 --pca 30 --budget 10m --topk 3
 
 # images (.npz: X (N,H,W[,C]), y) and time series (.npz: X (N,T[,C]), y)

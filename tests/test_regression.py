@@ -19019,3 +19019,61 @@ def test_bug_357_a_fusion_design_of_200_bands_ends_with_a_network(tmp_path):
             "--per-family", "1", "--zoo", "0", "--evolve", "0", "--topk", "1", "--sr-patch", "16", "--out", str(out)]  # fmt: skip
     assert cli.main(args) == 0  # was exit code 4: no valid candidate, 0 were generated
     assert json.loads((out / "leaderboard.json").read_text(encoding="utf-8"))["top_k"]
+
+
+def _bug_360_matlab(path, **arrays):
+    """A file as MATLAB writes it with `save -v7.3`: 512 bytes of its own, then HDF5 with the axes reversed."""
+    h5py = pytest.importorskip("h5py")
+    with h5py.File(path, "w", userblock_size=512) as f:
+        for name, x in arrays.items():
+            f[name] = x.T
+    head = b"MATLAB 7.3 MAT-file, Platform: GLNXA64, Created on: Thu Dec 31 09:00:00 2026 HDF5 schema 1.00 ."
+    with path.open("r+b") as f:
+        f.write(head.ljust(124) + b"\x00\x02IM")
+    return path
+
+
+def test_bug_360_a_real_matlab_7_3_file_is_imported(tmp_path):
+    """Was: the signature was looked for at byte 0 only, where no file of MATLAB has it: "unsupported file type"."""
+    from dlnet import importers
+    from dlnet.importers import hdf5
+
+    cube = np.random.default_rng(0).random((12, 10, 6), dtype=np.float32)
+    path = _bug_360_matlab(tmp_path / "scene.mat", cube=cube)
+    assert hdf5.signature_at(path) == 512 and hdf5.is_hdf5_file(path)
+    assert importers.sniff_all(path)[0].summary == "MATLAB 7.3 (HDF5) archive (scene.mat)"
+    out = importers.import_data(path, out=tmp_path / "scene.npz")[1]
+    np.testing.assert_array_equal(np.load(out)["hr"], cube)
+
+
+@pytest.mark.parametrize(
+    ("before", "found"), [(0, 0), (512, 512), (1024, 1024), (2048, 2048), (100, None), (1536, None)]
+)
+def test_bug_360_the_signature_is_looked_for_where_the_format_puts_it(tmp_path, before, found):
+    from dlnet.importers import hdf5
+
+    path = tmp_path / "x.mat"
+    path.write_bytes(b"\0" * before + hdf5.HDF5_MAGIC + b"\0" * 20)
+    assert hdf5.signature_at(path) == found
+    assert hdf5.signature_at(tmp_path / "missing.mat") is None
+
+
+def test_bug_360_a_design_reads_it_as_it_reads_an_older_file(tmp_path):
+    """The labels in the same file are found: as an import, the file would need --key and lose them."""
+    from scipy.io import savemat
+
+    from dlnet import importers, plugins
+
+    gt = np.zeros((40, 40), dtype=np.uint8)
+    gt[:20], gt[20:] = 1, 2
+    cube = np.random.default_rng(0).random((40, 40, 6), dtype=np.float32)
+    new = _bug_360_matlab(tmp_path / "new.mat", cube=cube, gt=gt)
+    savemat(tmp_path / "old.mat", {"cube": cube, "gt": gt})
+    for path in (new, tmp_path / "old.mat"):
+        assert not importers.resolve_data(path).imported and importers.sniff_for_start(path) is None
+        assert plugins.route(str(path)).name == "hsi"
+        from dlnet import hsi_data
+
+        got_cube, got_gt = hsi_data.load(str(path))[:2]
+        np.testing.assert_array_equal(got_cube, cube)
+        np.testing.assert_array_equal(got_gt, gt)

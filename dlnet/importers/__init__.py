@@ -381,7 +381,9 @@ def _needs_import(path: Path, plugin: str) -> tuple[bool, str | None]:
     if suf in (".npz", ".npy"):
         return False, None
     if suf == ".mat":
-        if hdf5.is_hdf5_file(path):
+        # what MATLAB 7.3 itself writes is read like its older files (labels in the same file, --cube-key, ...);
+        # HDF5 under the name .mat without its header is not a file scipy or the plugins know
+        if hdf5.signature_at(path) == 0:
             return True, None if plugin == "auto" else plugin
         return False, None
     if suf in (".csv", ".tsv"):

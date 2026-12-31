@@ -1281,6 +1281,14 @@ SPEC: dict[str, tuple[str, object]] = {
         "reason",
         "needs a CUDA GPU, which the machines of the matrix do not have; the unit test in test_regression.py uses a network whose first step is slow",
     ),
+    "BUG-357": (
+        "reason",
+        "a fusion design of a cube with 200 bands takes minutes on the machines of the matrix; unit tests in test_regression.py",
+    ),
+    "BUG-360": (
+        "reason",
+        "needs a file in the layout MATLAB 7.3 writes, which the rows do not make; unit tests in test_regression.py",
+    ),
     "BUG-058": ("rows", ["S8"]),
 }
 
