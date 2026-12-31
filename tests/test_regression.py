@@ -19281,3 +19281,19 @@ def test_bug_361_a_study_keeps_its_results_too(tmp_path, monkeypatch):
     state["status"] = "running"
     (folder / "state.json").write_text(json.dumps(state), encoding="utf-8")
     assert st.cancel("s")["status"] == "cancelled"  # nothing left to stop, and no error
+
+
+@pytest.mark.regression
+def test_bug_362_new_design_does_not_call_bands_classes_and_marks_an_old_picture():
+    """Was: super-resolution of PaviaU showed "Classes 103", the number of its bands. And while the parts of the
+    run were worked out again, the card showed those of the settings before like current ones."""
+    for name in ("pages/new.js", "pages/files.js"):
+        rows = re.findall(r"^.*files\.classes.*$", _js(name), re.MULTILINE)
+        assert len(rows) == 1 and 'pr.task === "classification" ? kv(' in rows[0]
+    change = _js("pages/new.js", "function onOption()", "async function askTask")
+    assert change.index("outdated(true)") < change.index(
+        "setTimeout(again"
+    )  # at once, not when it is asked for
+    assert "outdated(false)" in change  # also when the question fails
+    css = (Path(__file__).parents[1] / "dlnet/ui/app.css").read_text(encoding="utf-8")
+    assert '.task-parts[aria-busy="true"] { opacity: .5; }' in css

@@ -86,7 +86,7 @@ export async function viewNew(main, _rest, params) {
   const taskWrap = h("div", { class: "field" });
   const cardsBox = h("div");
   const settingsBox = h("div");
-  const scoreBox = h("div", { "aria-live": "polite" });
+  const scoreBox = h("div", { class: "task-parts", "aria-live": "polite" });
   const advancedBox = h("div");
   const advancedTitle = h("summary");
   const cmdPre = h("pre", { class: "code" });
@@ -133,15 +133,18 @@ export async function viewNew(main, _rest, params) {
    *  and the picture of the parts are asked for in any case (the server knows which options they depend on). */
   let checked = "";
   let waiting = null;
+  /** The picture of the parts belongs to other settings than those of the page, until the next one is there. */
+  const outdated = (yes) => { if (yes && scoreBox.firstChild) scoreBox.setAttribute("aria-busy", "true"); else scoreBox.removeAttribute("aria-busy"); };
   function onOption() {
     clearTimeout(waiting);
     S.timers.delete(waiting);
     const again = async () => {
       if (!checked || JSON.stringify(detectArgs()) !== checked) return detect(true);
       const mine = seq;
-      try { await askTask(mine); } catch (e) { return toast(e.message); }
+      try { await askTask(mine); } catch (e) { outdated(false); return toast(e.message); }
       if (mine === seq && !ui.detectFailed) await drawParts();
     };
+    outdated(true);
     S.timers.add(waiting = setTimeout(again, 700));
     update();
   }
@@ -191,11 +194,11 @@ export async function viewNew(main, _rest, params) {
     const mine = ++drawing;
     const show = (r) => { if (mine === drawing) put(scoreBox, scoreCard(r, (n) => { st.extra.region_place = n || null; drawAdvanced(); onOption(); }, scoreBox)); };
     if (!scoreBox.firstChild) show({ loading: true });
-    else scoreBox.setAttribute("aria-busy", "true");
+    outdated(true);
     try { show(await api("POST", "/api/task/parts", { values: values() })); } catch (e) { show({ error: e.message, next: e.next }); }
-    if (mine === drawing) scoreBox.removeAttribute("aria-busy");
+    if (mine === drawing) outdated(false);
   }
-  function clearParts() { drawing++; put(scoreBox); scoreBox.removeAttribute("aria-busy"); }
+  function clearParts() { drawing++; put(scoreBox); outdated(false); }
   function autoName() { return autoRunName(st ? st.data : ""); }
   function problems() { return validate({ budget: st.budget, topk: st.topk, name: st.name }, existing); }
   function update() {
@@ -287,7 +290,7 @@ export async function viewNew(main, _rest, params) {
       put(info, kv(t("files.kind"), t("kind." + (p.plugin || "unknown"))),
         kv(t("files.task"), pr.task || "—"),
         kv(t("files.shape"), pr.shape ? pr.shape.join(" × ") : (pr.n_features ? t("files.features", { n: pr.n_features }) : "—")),
-        kv(t("files.classes"), pr.n_classes || "—"),
+        pr.task === "classification" ? kv(t("files.classes"), pr.n_classes || "—") : null,
         (p.warnings || []).map((w) => h("p", { class: "alert warn" }, w)));
       if (p.plugin === "tabular") drawTask(pr.task);
     } catch (e) {

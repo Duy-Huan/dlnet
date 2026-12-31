@@ -503,6 +503,7 @@ ol.gate .hint { margin-top: 2px; }
 .task-card.off .task-title { color: var(--muted); }
 .task-why { display: block; margin-top: 4px; color: var(--text); overflow-wrap: anywhere; }
 .task-settings { margin-top: 16px; }
+.task-parts[aria-busy="true"] { opacity: .5; }
 .task-settings .field > span.mono { font-family: inherit; }
 .task-settings .field > .hint { font-weight: 400; }
 .task-settings ul.hint { padding-left: 18px; }

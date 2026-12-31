@@ -1297,6 +1297,10 @@ SPEC: dict[str, tuple[str, object]] = {
         "reason",
         "needs a finished benchmark whose trainings are deleted, minutes on the machines of the matrix; unit tests in test_regression.py",
     ),
+    "BUG-362": (
+        "reason",
+        "a page of the dashboard; the page logic runs in a browser, which no row on the installed product starts, unit test in test_regression.py",
+    ),
     "BUG-058": ("rows", ["S8"]),
 }
 

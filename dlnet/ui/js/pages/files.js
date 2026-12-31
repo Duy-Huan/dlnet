@@ -37,7 +37,7 @@ export async function viewFiles(main) {
           kv(t("files.task"), pr.task || "—"),
           kv(t("files.shape"), pr.shape ? pr.shape.join(" × ") : (pr.n_features ? t("files.features", { n: pr.n_features }) : "—")),
           kv(t("files.samples"), pr.n_train ? t("files.train_samples", { n: pr.n_train }) : "—"),
-          kv(t("files.classes"), pr.n_classes || "—"));
+          pr.task === "classification" ? kv(t("files.classes"), pr.n_classes || "—") : null);
       }).catch((err) => { if (selected === entry.path) put(info, h("p", { class: "hint warn" }, t("files.not_data") + " " + err.message)); });
     }
     if (TEXT_EXT.includes(e) && entry.bytes < 2_000_000) {
