@@ -106,3 +106,11 @@ def test_scale_linear_and_nice_ticks():
 
     wide = nice_ticks(-12.0, 87.0, count=5)
     assert wide[0] <= -12.0 and wide[-1] >= 87.0
+
+
+def test_a_page_grows_with_its_text_also_for_letters_the_pdf_fonts_do_not_have():
+    from dlnet.toolbox.plot.core import text, text_ends
+
+    assert text_ends(text(10, 5, "\u6c34\u7a3b", cls="label")) == [(10.0, 30.0)]
+    assert 'viewBox="0 0 100 50"' in svg_doc(100, 50, [text(10, 5, "a")])
+    assert 'viewBox="-18 0 131 50"' in svg_doc(100, 50, [text(10, 5, "\u6c34\u7a3b", anchor="end"), text(85, 5, "\u6c34\u7a3b")])  # fmt: skip

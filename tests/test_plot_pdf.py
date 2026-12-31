@@ -25,7 +25,9 @@ def read(pdf: bytes) -> dict[int, bytes]:
     out = {}
     for i in range(1, size):
         line = table[2 + i]
-        assert len(line) == 19 and line.endswith(b" 00000 n ")  # with its newline 20 bytes, as the format asks
+        assert len(line) == 19 and line.endswith(
+            b" 00000 n "
+        )  # with its newline 20 bytes, as the format asks
         start = int(line[:10])
         head = f"{i} 0 obj\n".encode()
         assert pdf[start:].startswith(head)
@@ -57,7 +59,9 @@ def test_every_figure_of_the_toolbox_is_a_page(name, tmp_path):
     assert (float(box[1]), float(box[2])) == (0.75 * width, 0.75 * height)
     drawn = ops(out.read_bytes())
     assert drawn.count("q") == drawn.count("Q")
-    assert drawn.count("BT") == len([t for t in re.findall(r"<text[^>]*>([^<]*)<", fig.svg) if t.strip()])
+    assert drawn.count("BT") == len(
+        [t for t in re.findall(r"<text[^>]*>([^<]*)<", fig.svg) if t.strip()]
+    )
     assert out.read_bytes() == pdf_from_svg(fig.svg)  # the same figure, the same bytes
 
 
@@ -73,35 +77,43 @@ def test_shapes_colours_and_lines():
     )))  # fmt: skip
     text = "\n".join(got)
     assert got[0] == "0.75 0 0 -0.75 0 75 cm"  # the y axis of a page points up
-    assert "1 1 1 rg\n0 0 200 100 re\nf" in text  # the light background, whatever the reader's screen
+    assert (
+        "1 1 1 rg\n0 0 200 100 re\nf" in text
+    )  # the light background, whatever the reader's screen
     assert "/G0 gs\n0.2 0.2549 0.3333 rg\n1 0 0 RG\n2 w\n10 20 30 40 re\nB" in text
     assert "0.8863 0.9098 0.9412 RG\n1.4 w\n[4 3] 0 d\n1 2 m\n3 4 l\nS" in text
     assert "0.2 0.2549 0.3333 RG\n1.2 w\n1 2 m\n3 5 l\nS" in text  # the class says how
     assert "0 0.502 1 RG\n1.8 w\n0 0 m\n5.5 6 l\nS" in text
     assert text.count("54 50 m") == 1  # a circle without paint is not drawn
     assert "4.5 0 m\n4.5 0 l" in text  # a radius is at most half the side
-    assert b"/G0<</ca 0.5 /CA 0.5>>" in read(pdf_from_svg(svg(core.circle(5, 5, 4, opacity=0.5))))[3]
+    assert (
+        b"/G0<</ca 0.5 /CA 0.5>>" in read(pdf_from_svg(svg(core.circle(5, 5, 4, opacity=0.5))))[3]
+    )
 
 
 def test_text_is_text_with_its_place():
     pdf = pdf_from_svg(svg(
-        core.text(100, 50, "PSNR (dB) \\ é", anchor="end", cls="title"),
+        core.text(100, 50, "PSNR (dB) \\ ü", anchor="end", cls="title"),
         core.text(100, 50, "a − β ≥ 0", anchor="middle", size=10),
         core.text(20, 30, "up", rotate=-90, cls="tick"),
         core.text(20, 30, "   "),
         core.text(20, 30, "unseen", fill="none"),
     ))  # fmt: skip
     text = "\n".join(ops(pdf))
-    wide = 100 - text_width("PSNR (dB) \\ é", 14, bold=True)
-    assert f"1 0 0 -1 {wide:.4f}".rstrip("0") in text
-    assert "/F1 14 Tf\n(PSNR \\050dB\\051 \\134 \\351) Tj" in text
+    wide = 100 - text_width("PSNR (dB) \\ ü", 14, bold=True)
+    assert f"1 0 0 -1 {wide:.4f}".rstrip("0").rstrip(".") in text
+    assert "/F1 14 Tf\n(PSNR \\050dB\\051 \\134 \\374) Tj" in text
     # what Helvetica has not comes from Symbol, in the order of the line
     assert "/F0 10 Tf\n(a ) Tj\n/F2 10 Tf\n(-) Tj\n/F0 10 Tf\n( ) Tj\n/F2 10 Tf\n(b) Tj" in text
     assert "1 0 0 1 20 30 cm\n0 -1 1 0 0 0 cm\n1 0 0 1 -20 -30 cm" in text
     assert text.count("BT") == 3
     fonts = [read(pdf)[i] for i in (5, 6, 7)]
     assert b"/Helvetica /Encoding /WinAnsiEncoding" in fonts[0] and b"/Encoding" not in fonts[2]
-    assert text_width("−", 1000) == 549 and text_width("i", 1000) == 222 and text_width("€", 1000) == 556
+    assert (
+        text_width("−", 1000) == 549
+        and text_width("i", 1000) == 222
+        and text_width("€", 1000) == 556
+    )
     assert "A figure".encode("utf-16-be").hex().upper().encode() in list(read(pdf).values())[-1]
 
 
@@ -133,7 +145,10 @@ def test_groups_hand_their_look_down():
         '<polyline points="1,1"/><rect width="0" height="3"/><circle r="0"/>',
         '<text font-weight="600" x="1" y="2" fill-opacity="0.2">b</text>',
     ))))  # fmt: skip
-    assert "q\n1 0 0 1 5 0 cm\n2 0 0 2 0 0 cm\nq\n0 0 0 rg\n0 0 3 2 re\nf\nQ\nq\n1 1 1 rg\n0 4 3 2 re\nf\nQ\nQ" in text
+    assert (
+        "q\n1 0 0 1 5 0 cm\n2 0 0 2 0 0 cm\nq\n0 0 0 rg\n0 0 3 2 re\nf\nQ\nq\n1 1 1 rg\n0 4 3 2 re\nf\nQ\nQ"
+        in text
+    )
     assert "0 0 0 RG\n1 w\n1 J\n2 j\n0 0 m\n4 0 l\nS" in text
     assert "5 0 l" not in text and "1 0 0 RG\n1 w\n1 J\n2 j\n0 0 m\n6 0 l" in text
     assert "/F1 16 Tf\n(b) Tj" in text
@@ -146,7 +161,9 @@ def test_the_size_of_a_page():
     media = lambda how: re.search(rb"MediaBox \[(.*?)\]", read(pdf_from_svg(page.format(how)))[3])[1]  # fmt: skip
     assert media('width="40" height="20px"') == b"0 0 30 15"
     assert media('viewBox="10 10 40 20" width="80"') == b"0 0 60 30"
-    assert ops(pdf_from_svg(page.format('viewBox="10 10 40 20"')))[0] == "0.75 0 0 -0.75 -7.5 22.5 cm"
+    assert (
+        ops(pdf_from_svg(page.format('viewBox="10 10 40 20"')))[0] == "0.75 0 0 -0.75 -7.5 22.5 cm"
+    )
     with pytest.raises(ValueError, match="no size"):
         pdf_from_svg(page.format(""))
 
@@ -203,5 +220,7 @@ def test_the_command_writes_a_pdf(tmp_path, capsys):
     (tmp_path / "leaderboard.json").write_text(json.dumps({"metric": "score", "top_k": [
         {"name": "top1", "val_mean": 0.9, "val_std": 0.1, "n_runs": 2, "params": 10, "runs": {"val": [0.8, 1.0]}}]}))  # fmt: skip
     out = tmp_path / "fig" / "seeds.pdf"
-    assert cli.main(["plot", "show", "seed_variance", "--run", str(tmp_path), "--out", str(out)]) == 0
+    assert (
+        cli.main(["plot", "show", "seed_variance", "--run", str(tmp_path), "--out", str(out)]) == 0
+    )
     assert len(read(out.read_bytes())) == 8 and str(out) in capsys.readouterr().out

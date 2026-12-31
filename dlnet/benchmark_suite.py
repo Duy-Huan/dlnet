@@ -29,6 +29,7 @@ from typing import Any
 from . import (
     benchmark,
     benchmark_suite_baselines,
+    benchmark_suite_source,
     benchmark_suite_spec,
     core,
     export,
@@ -410,40 +411,10 @@ class Suites:
 
     def _result(self, g: dict, cell: Path, about: dict) -> dict:
         """What the tables need of a finished cell, kept so that they do not depend on the trial folders."""
-        extras = self.bench._extras(g)
         refs = {r["name"]: r for r in _read(cell / "reference" / "results.json") or []}
-        rows = {r["id"]: r for r in g["analysis"]["rows"]}
-        methods = []
-        for t in g["analysis"]["table"]:
-            seeds = extras.get(t["id"], {})
-            if t["kind"] == "reference":
-                r = refs.get(t["name"]) or {}
-                per = {
-                    "val": [r["va"]] if "va" in r else [],
-                    "test": [r["te"]] if "te" in r else [],
-                }
-            else:
-                per = {
-                    part: [e[part] for e in seeds.values() if e.get(part)]
-                    for part in ("val", "test")
-                }
-            whole = t["kind"] == "reference" or len(seeds) == len(g["seeds"])
-            methods.append({
-                **{k: t[k] for k in ("id", "name", "kind", "lr", "lr_how", "wd", "batch", "params", "flops", "sec_per_epoch")},
-                "complete": whole and bool(per["val"]), "seeds": sorted(seeds),
-                **{part: _spreads(per[part]) for part in per},
-                "failed": {str(k): v for k, v in t["failed"].items()}, "versus": _versus(rows.get(t["id"])),
-            })  # fmt: skip
-        return {"benchmark": g["id"], "methods": methods, "headline": g["analysis"]["headline"],
+        return {"benchmark": g["id"], "methods": methods_of(self.bench, g, refs), "headline": g["analysis"]["headline"],
                 "lr_note": g["lr_note"], "env": {k: v for k, v in g["env"].items() if k != "data_recipe"},
-                "data_sha256": g["data_sha256"], "about": about, "device": self._device(g)}  # fmt: skip
-
-    def _device(self, g: dict) -> str | None:
-        """The name of the processor or GPU the first training of a cell ran on."""
-        tid = next((it["trial"] for it in g["items"] if it["trial"]), None)
-        fin = (self.bench.trials.get(tid).get("final") or {}) if tid else {}
-        env = fin.get("env") or {}
-        return env.get("gpu") or env.get("device")
+                "data_sha256": g["data_sha256"], "about": about, "device": device_of(self.bench, g)}  # fmt: skip
 
     @staticmethod
     def _running(d: Path) -> bool:
@@ -477,7 +448,8 @@ class Suites:
             cells.append({"cell": cell, "scene": scene["name"], "condition": condition,
                           "status": st["status"], "error": st["error"], "benchmark": st.get("benchmark"),
                           "result": res})  # fmt: skip
-        return {"id": name, "created": s["created"], "spec": spec, "cells": cells, **summary(cells)}
+        today = benchmark_suite_source.of_suite(self, spec, cells)
+        return {"id": name, "created": s["created"], "spec": spec, "cells": cells, "today": today, **summary(cells)}  # fmt: skip
 
     def export(self, name: str, by: str = "metric") -> dict:
         """The folder `benchmarks/<name>/export/` for a paper: the report, the tables as CSV and LaTeX, the
@@ -519,6 +491,38 @@ class Suites:
 
 
 # ---------------------------------------------------------------------- joining the cells
+
+
+def methods_of(bench: benchmark.Benchmarks, g: dict, refs: dict) -> list[dict]:
+    """The rows of a finished benchmark with every metric; `refs`: `{name: {va, te}}` of the classical references."""
+    extras = bench._extras(g)
+    rows = {r["id"]: r for r in g["analysis"]["rows"]}
+    methods = []
+    for t in g["analysis"]["table"]:
+        seeds = extras.get(t["id"], {})
+        if t["kind"] == "reference":
+            r = refs.get(t["name"]) or {}
+            per = {"val": [r["va"]] if "va" in r else [], "test": [r["te"]] if "te" in r else []}
+        else:
+            per = {
+                part: [e[part] for e in seeds.values() if e.get(part)] for part in ("val", "test")
+            }
+        whole = t["kind"] == "reference" or len(seeds) == len(g["seeds"])
+        methods.append({
+            **{k: t[k] for k in ("id", "name", "kind", "lr", "lr_how", "wd", "batch", "params", "flops", "sec_per_epoch")},
+            "complete": whole and bool(per["val"]), "seeds": sorted(seeds),
+            **{part: _spreads(per[part]) for part in per},
+            "failed": {str(k): v for k, v in t["failed"].items()}, "versus": _versus(rows.get(t["id"])),
+        })  # fmt: skip
+    return methods
+
+
+def device_of(bench: benchmark.Benchmarks, g: dict) -> str | None:
+    """The name of the processor or GPU the first training of a benchmark ran on."""
+    tid = next((it["trial"] for it in g["items"] if it["trial"]), None)
+    fin = (bench.trials.get(tid).get("final") or {}) if tid else {}
+    env = fin.get("env") or {}
+    return env.get("gpu") or env.get("device")
 
 
 def _spreads(rows: list[dict]) -> dict:

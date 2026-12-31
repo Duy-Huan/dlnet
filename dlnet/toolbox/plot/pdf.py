@@ -316,7 +316,9 @@ class _Page:
         self.ops += ["q", *moved] if moved else []
         if tag in ("svg", "g"):
             if "opacity" in look:
-                raise ValueError(f"PDF: opacity on <{tag}> is not known here: give it to the shapes")
+                raise ValueError(
+                    f"PDF: opacity on <{tag}> is not known here: give it to the shapes"
+                )
             for child in el:
                 self.draw(child, look)
         else:

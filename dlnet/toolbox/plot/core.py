@@ -15,10 +15,11 @@ from __future__ import annotations
 import copy
 import html
 import math
+import re
 from pathlib import Path
 from typing import Any
 
-from .pdf import pdf_from_svg
+from .pdf import pdf_from_svg, text_width
 
 # Okabe & Ito (2008) colour-blind-safe qualitative palette (8 distinct colours)
 PALETTE: tuple[str, ...] = (
@@ -79,13 +80,17 @@ class Figure:
         """Return a deep copy of the plotted numbers."""
         return copy.deepcopy(self._payload)
 
+    def to_bytes(self, kind: str) -> bytes:
+        """The figure as a file of ``kind``, ``svg`` or ``pdf``."""
+        return pdf_from_svg(self._svg) if kind == "pdf" else self._svg.encode("utf-8")
+
     def save(self, path: str | Path) -> Path:
         """Write the figure to ``path``: ``.svg``, or ``.pdf`` (a page for a paper, see ``pdf.py``)."""
         dest = Path(path)
         kind = dest.suffix.lower()
         if kind not in (".svg", ".pdf"):
             raise ValueError(f"unsupported figure format {dest.suffix!r}; use a .svg or .pdf path")
-        data = pdf_from_svg(self._svg) if kind == ".pdf" else self._svg.encode("utf-8")
+        data = self.to_bytes(kind[1:])
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
         return dest
@@ -269,15 +274,43 @@ def group(children: list[str], *, cls: str = "") -> str:
     return f"{open_tag}{''.join(children)}</g>"
 
 
+_TEXT = re.compile(r'<text x="(\S+)" y="\S+" text-anchor="(\w+)"([^>]*)>([^<]*)<')
+_SIZES = {"title": 14.0, "axis-label": 11.0}  # those of THEME_CSS; every other class has 10
+_EDGE = 8  # free space beside a text that needs a wider page
+
+
+def text_ends(element: str) -> list[tuple[float, float]]:
+    """The left and right end of every line of text in ``element``; a turned label is as wide as it is high."""
+    out = []
+    for at, anchor, rest, content in _TEXT.findall(element):
+        cls = (re.search(r'class="([^"]*)"', rest) or ["", ""])[1]
+        size = float((re.search(r'font-size="([^"]*)"', rest) or [0, _SIZES.get(cls, 10.0)])[1])
+        words, x = html.unescape(content), float(at)
+        try:
+            wide = text_width(words, size, cls == "title" or 'font-weight="bold"' in rest)
+        except ValueError:  # letters the PDF fonts do not have: at most a square each
+            wide = len(words) * size
+        if "rotate(" in rest:
+            out.append((x - size, x + size))
+        else:
+            start = x - {"start": 0.0, "middle": wide / 2, "end": wide}[anchor]
+            out.append((start, start + wide))
+    return out
+
+
 def svg_doc(width: int, height: int, body: list[str], *, title: str = "") -> str:
-    """Wrap SVG body elements into a standalone XML-valid SVG document."""
+    """Wrap SVG body elements into a standalone XML-valid SVG document. The page is made wider than ``width``
+    where a long name or number would be cut at its edge."""
+    ends = [e for part in body for e in text_ends(part)]
+    x0 = min((math.floor(a) - _EDGE for a, _ in ends if a < 0), default=0)
+    x1 = max((math.ceil(b) + _EDGE for _, b in ends if b > width), default=width)
     head = [
         (
-            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
-            f'width="{width}" height="{height}" role="img">'
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x0} 0 {x1 - x0} {height}" '
+            f'width="{x1 - x0}" height="{height}" role="img">'
         ),
         f"<title>{esc(title)}</title>" if title else "",
         f"<style>{THEME_CSS}</style>",
-        f'<rect x="0" y="0" width="{width}" height="{height}" fill="var(--dlnet-bg)"/>',
+        f'<rect x="{x0}" y="0" width="{x1 - x0}" height="{height}" fill="var(--dlnet-bg)"/>',
     ]
     return "\n".join([p for p in head if p] + body + ["</svg>"])

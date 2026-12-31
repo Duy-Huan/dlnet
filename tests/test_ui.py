@@ -25,6 +25,7 @@ DYNAMIC = (
     "tool.",
     "verdict.",
     "origin.",
+    "paper.state.",
     "client.state.",
     "client.help.",
     "jobs.filter.",
@@ -329,7 +330,7 @@ SECTIONS = ["home", "projects", "editor", "toolbox", "examples", "results"]
 NEW_ROUTES = ("home", "home/new", "projects", "projects/new", "projects/git", "projects/experiments", "projects/worktrees",
               "projects/github", "projects/health", "projects/files", "editor", "toolbox", "toolbox/trials",
               "toolbox/jobs", "toolbox/commands", "examples", "results", "results/run", "results/models",
-              "results/model", "results/benchmarks", "results/benchmark", "settings", "settings/ai", "settings/system", "settings/workspace")  # fmt: skip
+              "results/model", "results/benchmarks", "results/benchmark", "results/paper", "settings", "settings/ai", "settings/system", "settings/workspace")  # fmt: skip
 OLD_TO_NEW = {"start": "home", "start/new": "home/new", "start/workspace": "settings/workspace",
               "designs": "results", "designs/run": "results/run", "designs/models": "results/models",
               "designs/model": "results/model", "lab": "toolbox/trials", "lab/jobs": "toolbox/jobs",

@@ -737,6 +737,7 @@ python -m dlnet plan --data d.npz --budget 10m --papers papers/   # estimate a d
 python -m dlnet latex runs/my-run                                 # rewrite results.tex (LaTeX table) of a run
 python -m dlnet plot list                                         # list SVG comparison & diagnostic plots
 python -m dlnet plot show ranking_bars --run runs/my-run --out rank.svg
+python -m dlnet plot show ranking_bars --run runs/my-run --out rank.pdf   # a page for a paper
 ```
 
 `dlnet gan` wants square images of one size (`X` of shape N, H, W or N, H, W, C) and at least 10 of them; `dlnet unfold` wants `A`, `Y` and `X`, all without NaN. The same `--seed` gives the same result on the CPU as long as the budget is counted in epochs (`--budget 400ep`, over all candidates and seeds) or the time is not used up. `config.yaml` of the package holds the seed and the epochs of the exported weights, and `python train.py --data FILE` trains them again. Both declare a win over the baselines only from two or more `--seeds`; one seed is "indicative, single seed".
@@ -1182,9 +1183,21 @@ lr: [0.0003, 0.001, 0.003]
 - **The report.** Validation decides, and one table shows it; the test tables (PSNR, SSIM, SAM, ERGAS, UIQI; OA, AA, Kappa) are marked "reported only". Best bold, second underlined, mean ± standard deviation over the seeds. Then your first network against every method: mean rank, wins, ties and losses over the cells (a win needs the seeds and the paired interval over the samples of the cell to agree), the paired difference in every cell, and how far the rank of each method moves between the conditions.
 - **Statistics over the scenes** (Friedman with Iman-Davenport, then Wilcoxon with Holm) need at least 6 scenes; with fewer the report says so and gives no p value. The conditions of one scene are averaged first, they are not independent scenes. See [algorithms.md](algorithms.md), section 13.
 - **Export**: `suite.md`, `suite.csv` (every number), `suite.tex` (booktabs), `results.json`, your suite file, and `provenance.json` with the sha256 of the data and of your files, and the versions, processor or GPU of every cell. Each cell can also go to a reviewer: `dlnet pack sr-suite.PaviaU.x4-bicubic`.
+- **Before you write the claim.** `suite show`, `suite export` and `suite.md` list what a reviewer will ask, each `AGAINST` the claim, `OPEN` or `OK`, with the numbers and the next step. The rules are fixed and read only the files: wins, ties and losses against every method (the best classical one on its own), whether test confirms the wins of validation, whether there are enough scenes for a test and for the number of methods compared, cells with too few independent samples (they are not ties), an order that changes with the condition or the metric, one test region only, unequal seeds or learning-rate search, a network larger than every baseline, baselines that differ from their papers, files changed since the training, different versions or devices. It does not judge the idea.
 - **Signed scenes.** `KSC.mat` stores small negative reflectances as unsigned numbers (65535 is -1). `dtype: int16` reads such a cube as signed; the copy is in `benchmarks/<suite>/scenes/`, your file is not changed. `dlnet design` with `hsi` or `hsi_sr` warns about such a file.
 - **What a suite does not do.** Every network is trained and tested on the same scene. Training on one scene and testing on another is a different question, and a suite does not answer it. It has no plugins but `hsi_sr` and `hsi`.
 - **MCP and dashboard.** `dlnet_benchmark` has the actions `suite_template`, `suite_check`, `suite_run` (background jobs), `suite_show` and `suite_export`; your network must be in `models/`. In the dashboard, Results > Benchmarks lists suites and benchmarks, a suite links to its cells, and the form is on the Commands page (`benchmark`, action `suite`).
+
+#### The table and the figure for a paper (Results > Paper)
+
+In the dashboard, **Results > Paper** lists the suites, the single benchmarks and the thesis projects that have a results table. For a suite or a benchmark it shows:
+
+- **The table.** Choose the scores, the conditions, test or validation, the methods and their order. It starts with the test scores, which a paper prints; validation decided which network is better. Bold is the best and underlined the second best of the methods shown; a method you leave out that would have been one of the two is named. With several scenes a column is a scene and every condition or score is a block of rows, so the table fits on a page.
+- **Copy LaTeX, Copy CSV**, or download them: exactly the table on the screen. The LaTeX needs `\usepackage{booktabs}` and nothing else; its caption says what is shown, the scale and degradation, epochs, seeds and what bold means. A table of five scenes fits a page with margins of one inch and the full width of a two-column journal; between the wider default margins of `article` it does not: show fewer scenes, or add `\usepackage[margin=1in]{geometry}`.
+- **The figure** (SVG or PDF): your network minus every method, one mark per scene and condition. A filled mark: the 95 % paired interval of that cell leaves 0 out; hollow: it does not; a cross: not judged. From 6 scenes on, a line shows the interval over the scenes that belongs to the signed-rank test of the report. Of the classical methods only the best is drawn.
+- **Before you write the claim**, the list described above, and **the commands to repeat it** with the suite file, versions, device and data fingerprints.
+
+The PDF names the standard fonts Helvetica and Symbol and does not embed them. When a journal asks for embedded fonts: `gs -o out.pdf -sDEVICE=pdfwrite -dPDFSETTINGS=/prepress in.pdf`.
 
 ### Record runs to MLflow
 
