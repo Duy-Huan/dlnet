@@ -488,3 +488,26 @@ ol.gate .hint { margin-top: 2px; }
 .map-count { display: block; font-size: var(--fs-sm); color: var(--muted); }
 .map-bar { display: block; width: 100%; height: 4px; margin-top: 6px; accent-color: var(--accent); }
 .map-cell.map-off .map-bar { accent-color: var(--line-strong); }
+
+/* v2.22.0: the pictures of the test region (viewer.js) */
+.view-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 12px; margin: 12px 0 8px; }
+.view-grid[aria-busy="true"] { opacity: .6; }
+.view-panel { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.view-panel figcaption { font-size: var(--fs-sm); line-height: 1.35; }
+.view-panel figcaption strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.view-pic { display: block; width: 100%; min-height: 0; padding: 0; border: 1px solid var(--line-strong); border-radius: 4px; overflow: hidden; background: var(--sunken); cursor: crosshair; }
+.view-face { position: relative; display: block; line-height: 0; }
+.view-face img { display: block; width: 100%; height: auto; image-rendering: pixelated; user-select: none; }
+.view-face svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.view-ring-out { fill: none; stroke: #000000; }
+.view-ring-in { fill: none; stroke: #FFFFFF; }
+.view-below { margin: 0; }
+.view-scale { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: var(--fs-sm); }
+.view-ramp { width: 160px; height: 10px; border: 1px solid var(--line-strong); }
+.view-tools { align-items: flex-end; margin-top: 12px; }
+.view-tools .field { margin-bottom: 0; }
+.view-tools input[type=number] { width: 84px; }
+.view-picks { margin: 12px 0 0; flex-direction: row; flex-wrap: wrap; gap: 2px 16px; }
+.view-picks label { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; font-size: 13px; overflow-wrap: anywhere; }
+.view-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; align-items: start; }
+.view-swatch { width: 12px; height: 12px; border: 1px solid var(--line-strong); vertical-align: -1px; }

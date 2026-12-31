@@ -276,7 +276,7 @@ def reserved_names(pkg: Path) -> set[str]:
     own = {p.stem for p in pkg.glob("*.py")} | {p.name for p in pkg.iterdir() if p.is_dir()}
     return (
         own
-        | {"user_model", "model", "bench_measure", "sr_base"}
+        | {"user_model", "model", "bench_measure", "sr_base", "view_keep"}
         | OTHER_PACKAGES
         | set(sys.stdlib_module_names)
     )

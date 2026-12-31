@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 
 from . import benchmark_model as bm
-from . import benchmark_stats, core, jsonsafe, sr_start, study
+from . import benchmark_stats, core, jsonsafe, sr_start, study, view
 from .export import reference_samples
 from .service import NAME, ServiceError
 from .study_motifs import package_in
@@ -88,6 +88,13 @@ def _hold_samples(folder: Path, nets: list[dict], classical: list[dict]) -> None
         if c.get("samples") and n["val"] is not None:
             (folder / SAMPLES).mkdir(exist_ok=True)
             core.save_samples(folder / SAMPLES / f"{n['id']}.npz", c["samples"])
+
+
+def _pictures_of(s: dict, it: dict) -> dict:
+    """The pictures an item keeps: the evaluation with seed 0 its own, with one truth and one input for the
+    whole benchmark; a benchmark is many trainings, so the others keep none."""
+    first = it["phase"] == "eval" and it["seed"] == 0
+    return {"shared": f"{DIR}/{s['id']}/{view.FOLDER}"} if first else {"mb": 0}
 
 
 class Benchmarks(study.Studies):
@@ -428,7 +435,7 @@ class Benchmarks(study.Studies):
         try:
             net = next(n for n in s["nets"] if n["id"] == it["variant"])
             t = self.trials.start(f"{DIR}/{s['id']}/nets/{it['variant']}", s["data"],
-                                  {**hp, "seed": it["seed"], "lr": it["lr"]},
+                                  {**hp, "seed": it["seed"], "lr": it["lr"]}, view=_pictures_of(s, it),
                                   title=f"{s['id']} - {net['name']} - {it['phase']} seed {it['seed']} lr {it['lr']:g}")  # fmt: skip
         except ServiceError as e:
             it["error"] = str(e)

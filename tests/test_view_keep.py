@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import torch
 
-from dlnet import core, hsi_data, plugins, view_keep
+from dlnet import core, hsi_data, view_keep
 from dlnet import hsi_sr_data as D
 from dlnet import restoration_data as R
 
@@ -301,5 +301,5 @@ def test_the_files_of_a_package_write_the_view_without_dlnet(tmp_path):
     assert np.allclose(values["net"], values["input"], atol=2e-3)
 
 
-def test_the_plugins_that_have_pictures_ship_the_writer():
-    assert plugins.get_plugin("hsi_sr") and (view_keep.HERE / "view_keep.py").exists()
+def test_numbers_that_json_does_not_know_become_plain_or_null():
+    assert view_keep._plain({1: np.float32(0.5), "a": (float("nan"), np.int64(3))}) == {"1": 0.5, "a": [None, 3]}

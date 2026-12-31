@@ -372,7 +372,7 @@ class Studies:
         try:
             t = self.trials.start(
                 f"{DIR}/{s['id']}/variants/{it['variant']}", s["data"], {**hp, "seed": it["seed"]},
-                title=f"{s['id']} - {it['variant']} - seed {it['seed']}")  # fmt: skip
+                title=f"{s['id']} - {it['variant']} - seed {it['seed']}", view={"mb": 0})  # fmt: skip
         except ServiceError as e:
             it["error"] = str(e)
             return False

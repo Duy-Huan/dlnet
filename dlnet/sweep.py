@@ -300,7 +300,7 @@ class Sweeps:
             hp = {k: v for k, v in it["hparams"].items() if k in FLAGS}
             try:
                 g = self.trials.start(it["package"], s["data"], hp, b, title=f"{s['id']} · {it['package'].split('/')[-1]}",
-                                      options={"gpu": s["colab_gpu"]} if b == "colab" else None)  # fmt: skip
+                                      options={"gpu": s["colab_gpu"]} if b == "colab" else None, view={"mb": 0})  # fmt: skip
             except ServiceError as e:
                 if s.get("any_folder") and not self.trials.any_folder and e.error_id == "E-PATH-REFUSED":  # fmt: skip
                     s["waiting"] = str(e)  # only the command line that started it may train these
