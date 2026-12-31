@@ -76,9 +76,9 @@ function failedCard(run, log, name) {
 
 /** A paired comparison in words: the difference, its interval and on how many samples it was better. */
 export function pairedText(p) {
-  if (!p || p.low === null || p.low === undefined) return "";
+  if (!p || p.diff === null || p.diff === undefined) return "";
   const s = (x) => (x >= 0 ? "+" : "") + fmt(x, 4);
-  const parts = [t("run.pair.diff", { d: s(p.diff), l: s(p.low), h: s(p.high) })];
+  const parts = [p.low === null ? t("run.pair.bare", { d: s(p.diff) }) : t("run.pair.diff", { d: s(p.diff), l: s(p.low), h: s(p.high) })];
   if (typeof p.better_on === "number") parts.push(t("run.pair.on", { b: p.better_on, n: p.samples, w: p.worse_on }));
   if (!p.reliable) parts.push(t("run.pair.few", { u: p.units }));
   return parts.join("; ");
@@ -304,7 +304,7 @@ export async function viewRun(main, name) {
       const top = b.top_k[0];
       const whyBox = h("div");
       const v = b.verdict || {};
-      kids.push(h("div", { class: "verdict" + { beats: "", unclear: " warn", worse: " bad" }[verdictKey(v)], role: "note" }, h("strong", {}, t("run.verdict") + " "),
+      kids.push(h("div", { class: "verdict" + { beats: "", few: " warn", unclear: " warn", worse: " bad" }[verdictKey(v)], role: "note" }, h("strong", {}, t("run.verdict") + " "),
         verdictLine(v)), warningList(b.warnings), boardTable(b, name, run));
       loadExplain(name, b, run, whyBox).catch(() => {});
       actions.unshift(h("a", { class: "btn primary", href: "#/results/model/" + encodeURIComponent(name + "/" + top.name) }, t("run.use_best")));

@@ -25,10 +25,11 @@ export function noiseLegend(rows) {
   return kinds.length ? t("noise.legend", { what: kinds.join("; ") }) : null;
 }
 
-/** "beats", "worse" or "unclear". Worse is the rule of leaderboard.md (`_worse` in dlnet/export.py): the margin is
+/** "beats", "worse", "few" (too few independent samples for a verdict) or "unclear". Worse is the rule of leaderboard.md (`_worse` in dlnet/export.py): the margin is
  * below zero by more than its noise, on a split with enough independent samples. */
 export function verdictKey(v) {
   if (v.beats_reference) return "beats";
+  if (v.few_units && v.paired && !v.leaky_split && !v.test_optimistic) return "few";
   return !v.few_units && v.val_margin < -v.val_noise ? "worse" : "unclear";
 }
 
@@ -37,6 +38,7 @@ export function verdictLine(v) {
   const key = verdictKey(v);
   if (key === "beats") return t("run.beats");
   if (key === "unclear") return t("run.not_beats");
+  if (key === "few") return t("run.few", { u: Math.min(...[v.paired.val, ...v.paired.test].map((p) => p.units)), unit: v.paired.val.unit });
   return t("run.worse", { ref: v.best_reference, a: fmt(v.top1_val), b: fmt(v.best_reference_val), m: fmt(v.val_margin), n: fmt(v.val_noise) });
 }
 
@@ -47,15 +49,15 @@ export const uneven = (rows) => rows.some((r) => (r.val_adjusted ?? r.val_mean) 
  * around. Null when the verdict is about another reference or has no record per sample. */
 export function vsReference(verdict, name) {
   const p = ((verdict || {}).paired || {}).val;
-  if (!p || p.reference !== name || p.low === null || p.low === undefined) return null;
-  return { ...p, diff: -p.diff, low: -p.high, high: -p.low };
+  if (!p || p.reference !== name) return null;
+  return p.low === null ? { ...p, diff: -p.diff } : { ...p, diff: -p.diff, low: -p.high, high: -p.low };
 }
 
 const signed = (x) => (x >= 0 ? "+" : "") + fmt(x);
 
-/** The cell "vs top-1": the difference (this row minus #1) and its 95 % interval below it. */
+/** The cell "vs top-1": the difference (this row minus #1) and its 95 % interval below it; too few samples have none. */
 export function vsCell(p) {
-  if (!p || p.low === null || p.low === undefined) return h("td", { class: "num small" }, "—");
-  return h("td", { class: "num small" }, signed(p.diff), h("span", { class: "sub" }, "[" + signed(p.low) + ", " + signed(p.high) + "]"),
+  if (!p || p.diff === null || p.diff === undefined) return h("td", { class: "num small" }, "—");
+  return h("td", { class: "num small" }, signed(p.diff), p.low === null ? null : h("span", { class: "sub" }, "[" + signed(p.low) + ", " + signed(p.high) + "]"),
     p.reliable ? null : h("span", { class: "sub" }, t("run.pair.few", { u: p.units })));
 }

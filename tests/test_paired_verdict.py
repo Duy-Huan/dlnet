@@ -332,9 +332,12 @@ def test_explain_says_the_paired_difference_of_the_neighbours():
         facts, st = {}, []
         mcp_tools_explore._explain_neighbours(row, rows, facts, st)
         assert "two minus the one above it is -0.4" in st[-1] and "different group" in st[-1]
-        assert next(iter(facts.values()))["paired"] == pair
+        assert [f["paired"] for k, f in facts.items() if k.endswith("_neighbour")] == [pair]
     rows[1]["group"] = 0
     st = []
+    mcp_tools_explore._explain_neighbours(rows[0], rows, {}, st)
+    assert "same indistinguishable group" in st[-1] and "trained only once" in st[-1]
+    rows[1]["vs_above"] = {**pair, "high": 0.1}  # the interval holds 0
     mcp_tools_explore._explain_neighbours(rows[0], rows, {}, st)
     assert "the order between them is not significant" in st[-1]
 

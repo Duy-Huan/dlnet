@@ -648,6 +648,25 @@ def test_whole_pictures_give_counts_and_a_few_of_them(ws):
     assert "noise" in r["facts"][0]["text"].lower()
 
 
+def test_too_few_samples_for_a_verdict_are_said_before_the_run(ws):
+    pictures(ws.data / "photos", 6)
+    values = {"data": "data/photos", "plugin": "image_restoration", "task": "denoising"}
+    r = ui_tasks.parts(ws, {"values": values})
+    assert r["few"].startswith("Validation has 1 independent image and test has 1.")
+    assert "10" in r["few"] and "Give more data" in r["few"]
+    save_scene(ws.data)  # a scene is judged on the tiles of its regions
+    r = ui_tasks.parts(
+        ws, {"values": {"data": "data/PaviaU.mat", "plugin": "hsi_sr", "sr_patch": 8}}
+    )
+    assert r["few"] is None
+    data = {"y_raw": {"va": range(30), "te": range(12)}, "units": {"va": [0, 1] * 15, "te": range(12)}, "split": {"unit": "tile"}}  # fmt: skip
+    seen = ui_tasks.Seen(None, None, data)
+    assert ui_tasks._few(seen).startswith("Validation has 2 independent cubes and test has 12.")
+    data["units"]["va"] = range(30)
+    assert ui_tasks._few(seen) is None
+    assert "r.few" in js("new_task.js")
+
+
 def test_labelled_pictures_and_cubes(ws):
     np.savez(ws.data / "x.npz", X=RNG(0).random((40, 12, 12, 3)), y=np.arange(40) % 2)
     r = ui_tasks.parts(ws, {"values": {"data": "data/x.npz"}})

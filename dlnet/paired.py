@@ -348,7 +348,8 @@ def noise(margin: float, spread: float, res: dict) -> float:
     return max(spread, reach, 0.0)
 
 
-def _plural(word: str, n: int = 2) -> str:
+def plural(word: str, n: int = 2) -> str:
+    """The word of a unit for `n` of them: `region tiles`, `time blocks of 8 windows`."""
     if n == 1:
         return word
     head, sep, rest = word.partition(" of ")
@@ -365,7 +366,7 @@ def words(res: dict | None, digits: int = 4) -> str:
         text += f" ({100 * res['level']:.0f} % interval {res['low']:+.{digits}f} to {res['high']:+.{digits}f}"
         text += ")" if res["better_on"] is None else "; " + on_samples(res) + ")"
     if not res["reliable"]:
-        text += f"; not reliable: only {res['units']} independent {_plural(res['unit'], res['units'])}, at least {MIN_UNITS} are needed"  # fmt: skip
+        text += f"; not reliable: only {res['units']} independent {plural(res['unit'], res['units'])}, at least {MIN_UNITS} are needed"  # fmt: skip
     return text
 
 
@@ -383,7 +384,7 @@ def on_samples(res: dict) -> str:
     n = res["samples"]
     text = f"better on {res['better_on']} of {n} samples, worse on {res['worse_on']}"
     clustered = res["units"] < n
-    return text + (f", in {res['units']} independent {_plural(res['unit'])}" if clustered else "")
+    return text + (f", in {res['units']} independent {plural(res['unit'])}" if clustered else "")
 
 
 def tidy(res: dict | None) -> dict | None:

@@ -107,7 +107,7 @@ export function scoreCard(r, onPlace, box) {
     h("dt", {}, t("task.leakage")), h("dd", {}, r.leakage), h("dt", {}, t("task.seed")), h("dd", {}, r.seed));
   const drawn = p || r.thumbs.length || r.place;
   return h("section", { class: "card gap-top", id: "task-score" }, title, h("p", { class: "hint" }, t("task.score_lead")),
-    r.too_large ? h("p", { class: "alert warn" }, r.too_large) : null,
+    [r.too_large, r.few].filter(Boolean).map((x) => h("p", { class: "alert warn" }, x)),
     h("div", { class: "task-score" + (drawn ? "" : " no-picture") },
       drawn ? h("div", {}, p ? [scene(p), legend(p.legend)] : null, samples(r.thumbs), r.place ? places(r.place, onPlace) : null) : null, words),
     r.maps.length ? h("div", { class: "task-maps" }, r.maps.map((m) => h("figure", {}, h("img", { src: m.src, alt: m.alt }), h("figcaption", { class: "hint" }, m.title)))) : null,

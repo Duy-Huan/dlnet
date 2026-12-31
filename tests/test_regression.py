@@ -19335,3 +19335,42 @@ def test_bug_363_a_design_behind_on_every_sample_says_why_it_is_in_the_same_grou
     assert row["why"] is None and row["noise"] == 0.97 and "same indistinguishable group" in said
     page = _js("pages/run.js", "function whyCard", "async function loadExplain")
     assert "facts.against_top1" in page and "x.why" in page and "val_noise || 0" not in page
+
+
+@pytest.mark.regression
+def test_bug_364_too_few_samples_for_a_verdict_are_named_on_the_run_page():
+    """Was: "The top-1 does not clearly beat the best classical baseline" for a split with one validation picture,
+    "Validation, #1 minus non_local_means:" with nothing behind it, and "—" for every design. The leaderboard
+    named the reason, the page did not."""
+    from dlnet import mcp_tools_explore as ex
+    from dlnet import paired
+
+    one = {"diff": -0.07, "low": None, "high": None, "reliable": False, "level": 0.95, "better_on": 0,
+           "worse_on": 1, "equal_on": 0, "samples": 1, "units": 1, "unit": "image"}  # fmt: skip
+    row = {"rank": 1, "name": "a", "val_mean": 27.55, "val_noise": 6.1, "val_std": 0.09, "n_runs": 3, "group": 0}  # fmt: skip
+    got: dict = {}
+    said: list = []
+    ex._explain_neighbours(row, [row, {**row, "rank": 2, "name": "b", "vs_top1": one, "vs_above": one}], got, said)  # fmt: skip
+    why = got["against_top1"][0]["why"]
+    assert (
+        why
+        == f"they can be compared on 1 independent image only, and {paired.MIN_UNITS} are needed"
+    )
+    assert why in " ".join(said)
+    many = {**one, "units": 4, "unit": "region tile", "samples": 4, "low": -0.1, "high": -0.01}
+    assert "on 4 independent region tiles only" in ex._apart(row, {**row, "rank": 2}, many)["why"]
+    assert ex._apart(row, {**row, "rank": 2, "group": 1}, one)["why"] is None
+
+    rule = _js("scores.js", "export function verdictKey", "\n}")
+    assert 'return "few"' in rule and "leaky_split" in rule and "test_optimistic" in rule
+    line = _js("scores.js", "export function verdictLine", "\n}")
+    assert 't("run.few"' in line and "Math.min(" in line and "v.paired.test" in line
+    page = _js("pages/run.js")
+    assert 'few: " warn"' in page  # the box of the verdict has a colour for it
+    # a difference without an interval is still a difference
+    assert 't("run.pair.bare"' in _js("pages/run.js", "export function pairedText", "\n}")
+    cell = _js("scores.js", "export function vsCell", "\n}")
+    assert "p.diff === null" in cell and "p.low === null" in cell
+    words = _en()
+    assert f"at least {paired.MIN_UNITS} independent samples" in words["run.few"] and "{u}" in words["run.few"]  # fmt: skip
+    assert f"of the {paired.MIN_UNITS} independent samples" in words["run.pair.few"]

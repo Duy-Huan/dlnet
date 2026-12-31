@@ -647,6 +647,24 @@ def _classes(seen: Seen) -> tuple[list[dict], list[str]]:
     return rows, _missing(pixels)
 
 
+def _few(seen: Seen) -> str | None:
+    """Too few independent samples for a verdict: the leaderboard says it after the run, this page before it."""
+    from . import core, paired
+
+    said, least = [], paired.MIN_UNITS
+    for _, name, own in PARTS[1:]:
+        found = core.sample_units(seen.data, own)
+        ids = found["units"]
+        n = len(seen.data["y_raw"][own]) if ids is None else len(np.unique(np.asarray(ids)))
+        said.append((name, n, paired.plural(found["unit"], n)))
+        least = min(least, n)
+    if least >= paired.MIN_UNITS:
+        return None
+    (val, a, unit), (test, b, _) = said
+    return (f"{val} has {a} independent {unit} and {test.lower()} has {b}. A run needs at least {paired.MIN_UNITS} in both to decide "
+            "whether one network is better than another; with fewer it still trains and ranks them. Give more data.")  # fmt: skip
+
+
 def _thumbs(seen: Seen) -> list[dict]:
     """A few samples of every part, when samples are pictures."""
     data = seen.data
@@ -681,7 +699,7 @@ def _place(seen: Seen) -> dict | None:
 
 def _answer(seen: Seen | None) -> dict:
     none: dict = {"picture": None, "maps": [], "thumbs": [], "counts": [], "classes": [], "class_warnings": [], "facts": [],
-                  "leakage": "", "seed": "", "place": None, "too_large": None}  # fmt: skip
+                  "leakage": "", "seed": "", "place": None, "too_large": None, "few": None}  # fmt: skip
     if seen is None:
         return {
             **none,
@@ -689,7 +707,7 @@ def _answer(seen: Seen | None) -> dict:
         }
     rows, warnings = _classes(seen)
     out = {**none, "counts": _counts(seen), "classes": rows, "class_warnings": warnings, "facts": _rows(seen),
-           "leakage": _leakage(seen), "seed": _seed(seen), "place": _place(seen)}  # fmt: skip
+           "leakage": _leakage(seen), "seed": _seed(seen), "place": _place(seen), "few": _few(seen)}  # fmt: skip
     if seen.size:
         h, w, b = seen.size
         out["too_large"] = (f"This scene is too large to draw while the page waits ({h:,} x {w:,} pixels, {b} bands). The numbers are "

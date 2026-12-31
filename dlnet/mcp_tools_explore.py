@@ -13,19 +13,25 @@ ONCE = ("the samples agree on the order, but one of the two was trained only onc
         "repeat the design with --seeds 3 or a larger --budget")  # fmt: skip
 SPREAD = "the samples agree on the order, but the gap is not larger than the spread between the trainings"
 BETWEEN = "a design ranked between the two cannot be told apart from its neighbours"
+FEW = "they can be compared on {n} independent {unit} only, and {need} are needed"
 
 
 def _apart(upper: dict, lower: dict, res: dict | None) -> dict:
     """How two rows of a leaderboard compare by the rule of their groups (`search.told_apart`): the gap, the noise
-    it was held against, and why they share a group although the samples (`res`) agree on an order."""
+    it was held against, and why they share a group although the samples (`res`) agree on an order or are too few
+    for one."""
     # `val_adjusted`: the score behind the order when the models ran on different splits
     a, b = (r.get("val_adjusted", r["val_mean"]) for r in (upper, lower))
     gap, once = round(abs(a - b), 5), min(upper.get("n_runs", 1), lower.get("n_runs", 1)) < 2
     key = "val_noise" if res is None or once else "val_std"
     noise = max(upper.get(key) or 0, lower.get(key) or 0)
     same, why = upper.get("group") == lower.get("group"), None
-    if same and paired.side(res) in ("better", "worse"):
+    side = paired.side(res)
+    if same and side in ("better", "worse"):
         why = ONCE if once else SPREAD if gap <= noise else BETWEEN
+    elif same and res and side == "too few units":
+        n = res["units"]
+        why = FEW.format(n=n, unit=paired.plural(res["unit"], n), need=paired.MIN_UNITS)
     return {"gap": gap, "noise": noise, "same_group": same, "why": why}
 
 
