@@ -6,12 +6,14 @@ from __future__ import annotations
 import io
 import json
 import sys
+from pathlib import Path
 
 import pytest
 
 from dlnet import cli, doctor, plugins, samples
 from dlnet.cli_util import CliError
 
+ROOT = Path(__file__).resolve().parents[1]
 FAST = ["--budget", "40ep"]  # epochs, not seconds: the same result on any machine
 
 
@@ -56,6 +58,18 @@ def test_start_text_walks_through_the_steps_and_ends_with_next_commands(capsys, 
         and "next:" in out
         and "dlnet design --data" in out
     )
+
+
+def test_the_words_the_release_qa_waits_for_are_printed(capsys, tmp_path):
+    """The rows START-* of `qa/matrix` waited for "rank 1:", which `dlnet start` had stopped to print: 17 red rows on
+    the installed 2.22.0 with nothing broken."""
+    rows = json.loads((ROOT / "qa" / "matrix" / "matrix.json").read_text(encoding="utf-8"))
+    row = next(r for r in rows["scenarios"] if r["id"] == "START-tabular")
+    cli.main(["start", "--sample", "tabular", "--out", str(tmp_path / "run"), *FAST, "--json"])
+    got = capsys.readouterr()
+    waits = [e.split(": ", 1)[1] for e in row["expect"] if e.startswith("stdout contains: ")]
+    assert len(waits) >= 4
+    assert [w for w in waits if w not in got.out + got.err] == []
 
 
 def test_start_on_own_data_needs_a_target_for_a_csv(tmp_path):

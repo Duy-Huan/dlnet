@@ -25930,7 +25930,7 @@
     "stdout contains: \"plugin\": \"anomaly\"",
     "stdout contains: \"sample\": true",
     "stdout contains: [4/4] results",
-    "stdout contains: rank 1:",
+    "stdout contains: best network ",
     "stdout not contains: Traceback",
     "file $SCRATCH/s/run/leaderboard.json exists"
    ],
@@ -25962,7 +25962,7 @@
     "stdout contains: \"plugin\": \"audio\"",
     "stdout contains: \"sample\": true",
     "stdout contains: [4/4] results",
-    "stdout contains: rank 1:",
+    "stdout contains: best network ",
     "stdout not contains: Traceback",
     "file $SCRATCH/s/run/leaderboard.json exists"
    ],
@@ -26023,7 +26023,7 @@
     "stdout contains: \"plugin\": \"forecasting\"",
     "stdout contains: \"sample\": true",
     "stdout contains: [4/4] results",
-    "stdout contains: rank 1:",
+    "stdout contains: best network ",
     "stdout not contains: Traceback",
     "file $SCRATCH/s/run/leaderboard.json exists"
    ],
@@ -26053,7 +26053,7 @@
     "stdout contains: \"plugin\": \"graph\"",
     "stdout contains: \"sample\": true",
     "stdout contains: [4/4] results",
-    "stdout contains: rank 1:",
+    "stdout contains: best network ",
     "stdout not contains: Traceback",
     "file $SCRATCH/s/run/leaderboard.json exists"
    ],
@@ -26083,7 +26083,7 @@
     "stdout contains: \"plugin\": \"hsi\"",
     "stdout contains: \"sample\": true",
     "stdout contains: [4/4] results",
-    "stdout contains: rank 1:",
+    "stdout contains: best network ",
     "stdout not contains: Traceback",
     "file $SCRATCH/s/run/leaderboard.json exists"
    ],
@@ -26113,7 +26113,7 @@
     "stdout contains: \"plugin\": \"hsi_sr\"",
     "stdout contains: \"sample\": true",
     "stdout contains: [4/4] results",
-    "stdout contains: rank 1:",
+    "stdout contains: best network ",
     "stdout not contains: Traceback",
     "file $SCRATCH/s/run/leaderboard.json exists"
    ],
@@ -26143,7 +26143,7 @@
     "stdout contains: \"plugin\": \"image_classification\"",
     "stdout contains: \"sample\": true",
     "stdout contains: [4/4] results",
-    "stdout contains: rank 1:",
+    "stdout contains: best network ",
     "stdout not contains: Traceback",
     "file $SCRATCH/s/run/leaderboard.json exists"
    ],
@@ -26173,7 +26173,7 @@
     "stdout contains: \"plugin\": \"image_reconstruction\"",
     "stdout contains: \"sample\": true",
     "stdout contains: [4/4] results",
-    "stdout contains: rank 1:",
+    "stdout contains: best network ",
     "stdout not contains: Traceback",
     "file $SCRATCH/s/run/leaderboard.json exists"
    ],
@@ -26205,7 +26205,7 @@
     "stdout contains: \"plugin\": \"image_restoration\"",
     "stdout contains: \"sample\": true",
     "stdout contains: [4/4] results",
-    "stdout contains: rank 1:",
+    "stdout contains: best network ",
     "stdout not contains: Traceback",
     "file $SCRATCH/s/run/leaderboard.json exists"
    ],
@@ -26235,7 +26235,7 @@
     "stdout contains: \"plugin\": \"image_segmentation\"",
     "stdout contains: \"sample\": true",
     "stdout contains: [4/4] results",
-    "stdout contains: rank 1:",
+    "stdout contains: best network ",
     "stdout not contains: Traceback",
     "file $SCRATCH/s/run/leaderboard.json exists"
    ],
@@ -26297,7 +26297,7 @@
     "stdout contains: \"plugin\": \"pointset\"",
     "stdout contains: \"sample\": true",
     "stdout contains: [4/4] results",
-    "stdout contains: rank 1:",
+    "stdout contains: best network ",
     "stdout not contains: Traceback",
     "file $SCRATCH/s/run/leaderboard.json exists"
    ],
@@ -26327,7 +26327,7 @@
     "stdout contains: \"plugin\": \"recsys\"",
     "stdout contains: \"sample\": true",
     "stdout contains: [4/4] results",
-    "stdout contains: rank 1:",
+    "stdout contains: best network ",
     "stdout not contains: Traceback",
     "file $SCRATCH/s/run/leaderboard.json exists"
    ],
@@ -26391,7 +26391,7 @@
     "stdout contains: \"plugin\": \"tabular\"",
     "stdout contains: \"sample\": true",
     "stdout contains: [4/4] results",
-    "stdout contains: rank 1:",
+    "stdout contains: best network ",
     "stdout not contains: Traceback",
     "file $SCRATCH/s/run/leaderboard.json exists"
    ],
@@ -26423,7 +26423,7 @@
     "stdout contains: \"plugin\": \"text\"",
     "stdout contains: \"sample\": true",
     "stdout contains: [4/4] results",
-    "stdout contains: rank 1:",
+    "stdout contains: best network ",
     "stdout not contains: Traceback",
     "file $SCRATCH/s/run/leaderboard.json exists"
    ],
@@ -26453,7 +26453,7 @@
     "stdout contains: \"plugin\": \"timeseries\"",
     "stdout contains: \"sample\": true",
     "stdout contains: [4/4] results",
-    "stdout contains: rank 1:",
+    "stdout contains: best network ",
     "stdout not contains: Traceback",
     "file $SCRATCH/s/run/leaderboard.json exists"
    ],
@@ -26485,7 +26485,7 @@
     "stdout contains: \"plugin\": \"video\"",
     "stdout contains: \"sample\": true",
     "stdout contains: [4/4] results",
-    "stdout contains: rank 1:",
+    "stdout contains: best network ",
     "stdout not contains: Traceback",
     "file $SCRATCH/s/run/leaderboard.json exists"
    ],
@@ -26517,7 +26517,7 @@
     "stdout contains: \"plugin\": \"volume\"",
     "stdout contains: \"sample\": true",
     "stdout contains: [4/4] results",
-    "stdout contains: rank 1:",
+    "stdout contains: best network ",
     "stdout not contains: Traceback",
     "file $SCRATCH/s/run/leaderboard.json exists"
    ],

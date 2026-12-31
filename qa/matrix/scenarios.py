@@ -299,7 +299,7 @@ def start_scenarios() -> list[dict]:
             steps=f'dlnet start --sample {name} --out "$SCRATCH/s" --budget 30s --json 2>&1; '
                   f'echo "rc=$?"',
             expect=["exit 0", f'stdout contains: "plugin": "{name}"', 'stdout contains: "sample": true',
-                    "stdout contains: [4/4] results", "stdout contains: rank 1:", "stdout not contains: Traceback",
+                    "stdout contains: [4/4] results", "stdout contains: best network ", "stdout not contains: Traceback",
                     "file $SCRATCH/s/run/leaderboard.json exists"],
         ))  # fmt: skip
     out.append(sc(
