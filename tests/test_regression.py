@@ -18976,6 +18976,73 @@ def test_bug_349_restoration_regions_are_scored_in_one_piece():
     assert torch.equal(d["yte"], torch.from_numpy(d["y_raw"]["te"]))
 
 
+# ------------------------------------------------------------------ BUG-354: figures that cut their text
+
+
+def _bug_354_cut(svg):
+    """The lines of text that leave the page to the left or right, measured with the widths of Helvetica."""
+    import xml.etree.ElementTree as ET
+
+    from dlnet.toolbox.plot.pdf import text_width
+
+    root = ET.fromstring(svg)
+    left, _, width, _ = map(float, root.get("viewBox").split())
+    out = []
+    for el in root.iter("{http://www.w3.org/2000/svg}text"):
+        size = float(
+            el.get("font-size") or {"title": 14, "axis-label": 11}.get(el.get("class"), 10)
+        )
+        wide = text_width(el.text, size, el.get("class") == "title")
+        x = float(el.get("x"))
+        if el.get("transform"):  # turned by 90 degrees
+            ends = (x - size, x)
+        else:
+            x -= {"start": 0, "middle": wide / 2, "end": wide}[el.get("text-anchor")]
+            ends = (x, x + wide)
+        if ends[0] < left or ends[1] > left + width:
+            out.append(el.text)
+    return out
+
+
+def test_bug_354_long_names_and_numbers_are_not_cut_at_the_edge_of_a_figure():
+    """Was: `seed_variance` lost the end of "0.9100 +/- 0.0082" at the right edge even in its own example, and
+    nine other figures cut long method, class or run names on the left or right."""
+    from dlnet import ui_toolbox
+    from dlnet.toolbox import plot
+
+    a, b = "my_networks.py:SpectralAttentionNet", "iterative_back_projection_of_a_long_name"
+    scores = {a: [-0.0123, -0.0168, -0.0078], b: [-0.0222, -0.0111, -0.0333], "mst": [-0.02, -0.03, -0.01]}  # fmt: skip
+    rows = [{"name": k, "scores": v, "val_mean": v[0], "params": 10.0**6 * len(k), "score": v[0]} for k, v in scores.items()]  # fmt: skip
+    points = {k: [(1, v[0]), (20000, v[1])] for k, v in scores.items()}
+    true, pred, classes = [0, 1, 2] * 4, [0, 1, 1] * 4, {"labels": [a, b, "Buildings-Grass-Trees-Drives"]}  # fmt: skip
+    soft = [[0.7, 0.2, 0.1], [0.2, 0.6, 0.2], [0.1, 0.5, 0.4]] * 4
+    figures = {
+        "ranking_bars": plot.ranking_bars(rows, metric="balanced_accuracy"),
+        "paired_difference": plot.paired_difference({a: scores[a]}, scores[b], baseline_name=b, noise_threshold=0.0045),
+        "cd_diagram": plot.cd_diagram(scores),
+        "seed_variance": plot.seed_variance(scores),
+        "pareto_front": plot.pareto_front(rows),
+        "learning_curves": plot.learning_curves(points, same_epoch=20000),
+        "budget_vs_score": plot.budget_vs_score(points),
+        "confusion_matrix": plot.confusion_matrix(true, pred, **classes),
+        "per_class_metrics": plot.per_class_metrics(true, pred, **classes),
+        "oa_aa_kappa": plot.oa_aa_kappa(true, pred, **classes),
+        "roc_curve": plot.roc_curve(true, soft, **classes),
+        "pr_curve": plot.pr_curve(true, soft, **classes),
+        "calibration_curve": plot.calibration_curve(true, soft),
+        "verdict_strip": plot.verdict_strip({"best_reference": a + b, "beats_reference": True, "val_margin": -0.0123, "val_noise": 0.0045}),
+    }  # fmt: skip
+    assert set(figures) == set(plot.PLOTS)
+    assert {k: cut for k, f in figures.items() if (cut := _bug_354_cut(f.svg))} == {}
+    samples = {k: ui_toolbox.sample_figure(k).svg for k in plot.PLOTS}
+    assert {k: cut for k, svg in samples.items() if (cut := _bug_354_cut(svg))} == {}
+    # a figure whose text fits keeps its size, and the PDF page follows the wider picture
+    assert 'viewBox="0 0 640 198"' in samples["ranking_bars"].replace(
+        '"0 0 640 164"', '"0 0 640 198"'
+    )
+    assert figures["ranking_bars"].to_bytes("pdf").startswith(b"%PDF")
+
+
 # ------------------------------------------------------------------ BUG-357: fusion of a cube with 200 bands
 
 

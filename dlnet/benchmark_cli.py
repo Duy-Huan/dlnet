@@ -138,7 +138,7 @@ def _grid(text: str) -> tuple[float, ...]:
 
 def _suite(args, bs: benchmark.Benchmarks) -> int:
     """`dlnet benchmark suite ...` (dlnet/benchmark_suite.py)."""
-    from . import benchmark_suite, benchmark_suite_view
+    from . import benchmark_suite, benchmark_suite_view, claims
 
     act = args.name
     if act not in SUITE_ACTIONS:
@@ -168,7 +168,8 @@ def _suite(args, bs: benchmark.Benchmarks) -> int:
         g = suites.get(suites.load(args.suite)["name"] if by_file else args.suite)
     files = suites.export(g["id"], args.tables) if act != "show" else {"folder": None, "files": []}
     if act == "export":
-        _out(args, files, "\n".join(files["files"]))
+        found = "\n".join(claims.lines(claims.findings(g)))
+        _out(args, files, "\n".join(files["files"]) + f"\n\n{claims.TITLE}\n{found}")
         return 0
     said = f"\nfiles: {', '.join(files['files'])}" if files["files"] else ""
     _out(args, {**g, "files": files["files"]}, benchmark_suite_view.markdown(g, args.tables) + said)

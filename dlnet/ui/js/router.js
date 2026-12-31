@@ -15,6 +15,7 @@ import { viewExperiments } from "./pages/project_exp.js";
 import { viewProjectGit } from "./pages/project_git.js";
 import { viewProjectNew } from "./pages/project_new.js";
 import { viewGithub, viewHealth, viewWorktrees } from "./pages/project_more.js";
+import { viewPaper } from "./pages/paper.js";
 import { viewProjects } from "./pages/projects.js";
 import { viewJobs } from "./pages/jobs.js";
 import { viewLab } from "./pages/lab.js";
@@ -52,6 +53,7 @@ export const ROUTES = {
   "results/models": { view: viewModels, nav: "results", title: () => t("nav.models") },
   "results/benchmarks": { view: viewBenchmarks, nav: "results", title: () => t("nav.benchmarks") },
   "results/benchmark": { view: viewBenchmark, nav: "results", title: () => t("nav.benchmark"), rest: true, need: true, sub: "results/benchmarks" },
+  "results/paper": { view: viewPaper, nav: "results", title: () => t("paper.title"), rest: true },
   "results/model": { view: viewModel, nav: "results", title: () => t("nav.model"), rest: true, need: true, sub: "results/models" },
   "settings": { view: viewSettings, nav: "settings", title: () => t("nav.settings"), narrow: true },
   "settings/ai": { view: viewConnect, nav: "settings", title: () => t("nav.ai") },
@@ -69,7 +71,8 @@ const SECTION_TABS = {
   toolbox: () => [{ key: "toolbox", href: "#/toolbox", label: t("nav.functions") }, { key: "toolbox/trials", href: "#/toolbox/trials", label: t("nav.trials") },
     { key: "toolbox/jobs", href: "#/toolbox/jobs", label: t("nav.jobs") }, { key: "toolbox/commands", href: "#/toolbox/commands", label: t("nav.commands") }],
   results: () => [{ key: "results", href: "#/results", label: t("nav.runs") }, { key: "results/models", href: "#/results/models", label: t("nav.models") },
-    { key: "results/benchmarks", href: "#/results/benchmarks", label: t("nav.benchmarks") }],
+    { key: "results/benchmarks", href: "#/results/benchmarks", label: t("nav.benchmarks") },
+    { key: "results/paper", href: "#/results/paper", label: t("paper.nav") }],
   settings: () => [{ key: "settings", href: "#/settings", label: t("nav.general") }, { key: "settings/ai", href: "#/settings/ai", label: t("nav.ai") },
     { key: "settings/system", href: "#/settings/system", label: t("nav.system") }, { key: "settings/workspace", href: "#/settings/workspace", label: t("ws.title") }],
 };

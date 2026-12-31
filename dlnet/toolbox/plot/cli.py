@@ -1,4 +1,4 @@
-"""`dlnet plot`: list and render SVG figures from existing DLNet runs.
+"""`dlnet plot`: list and render figures (SVG or PDF) from existing DLNet runs.
 
 dlnet plot list [--json]
 dlnet plot show <name> --run R [--out F] [--json]
@@ -26,7 +26,7 @@ def add_parser(sub: Any) -> None:
     )
     p.add_argument("name", nargs="?", help="show: plot name (see `dlnet plot list`)")
     p.add_argument("--run", dest="run_dir", help="show: run folder containing leaderboard.json")
-    p.add_argument("--out", help="show: output .svg file path (omit to print SVG to stdout)")
+    p.add_argument("--out", help="show: output file, .svg or .pdf (omit to print SVG to stdout)")
     p.add_argument("--json", action="store_true", help="print JSON metadata instead of plain text")
 
 

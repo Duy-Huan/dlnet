@@ -15,6 +15,7 @@ from . import (
     mcp_tools,
     start_flow,
     ui_examples,
+    ui_paper,
     ui_tasks,
     ui_toolbox,
 )
@@ -220,6 +221,13 @@ _PROJECT_POST |= {
     "/api/projects/exp/run": _exp_job,
     "/api/projects/exp/close": lambda app, q, body: exp_service.close(_exp_path(q, body), body),
     "/api/projects/exp/approval": _exp_approve,
+}  # fmt: skip
+# Results > Paper (dlnet/ui_paper.py)
+_GET_ROUTES |= {
+    "/api/paper": lambda app, q, body: ui_paper.listing(app),
+    "/api/paper/show": lambda app, q, body: ui_paper.show(app, q),
+    "/api/paper/figure": lambda app, q, body: ui_paper.figure(app, q),
+    "/api/paper/project": lambda app, q, body: ui_paper.project_table(q),
 }  # fmt: skip
 _GET_ROUTES |= _PROJECT_GET
 _POST_ROUTES |= _PROJECT_POST

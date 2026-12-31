@@ -371,7 +371,7 @@ list or render SVG comparison and diagnostic plots from an existing run
 | `action` | yes |  | list available plots or render one plot from a run folder (one of: list, show) |
 | `name` |  |  | show: plot name (see `dlnet plot list`) |
 | `--run` |  |  | show: run folder containing leaderboard.json |
-| `--out` |  |  | show: output .svg file path (omit to print SVG to stdout) |
+| `--out` |  |  | show: output file, .svg or .pdf (omit to print SVG to stdout) |
 | `--json` |  |  | print JSON metadata instead of plain text |
 
 ## `dlnet mlflow`

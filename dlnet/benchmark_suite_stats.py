@@ -21,6 +21,18 @@ import numpy as np
 from . import stats
 
 MIN_SCENES = 6
+# key: (name, unit, higher is better, digits)
+METRICS = {
+    "psnr": ("PSNR", "dB", True, 2), "ssim": ("SSIM", "", True, 4), "sam": ("SAM", "degrees", False, 3),
+    "ergas": ("ERGAS", "", False, 3), "uiqi": ("UIQI", "", True, 4),
+    "accuracy": ("OA", "", True, 4), "balanced_accuracy": ("AA", "", True, 4), "kappa": ("Kappa", "", True, 4),
+}  # fmt: skip
+
+
+def best_places(values, up: bool) -> list[int | None]:
+    """0 for the best, 1 for the second best..., equal values alike; None for a missing one."""
+    order = sorted({x for x in values if x is not None}, reverse=up)
+    return [None if x is None else order.index(x) for x in values]
 
 
 def ranks(scores) -> list[float]:
@@ -69,6 +81,27 @@ def wilcoxon(diffs) -> dict:
     seen = min(plus, minus) - zero
     p = min(1.0, 2 * sum(c for i, c in enumerate(count) if i <= seen) / 2 ** len(move))
     return {"plus": plus / 2, "minus": minus / 2, "n": len(d), "p": p}
+
+
+def interval(diffs, level: float = 0.95) -> dict:
+    """`{estimate, low, high, level}` of paired differences: the estimate of Hodges and Lehmann (the median of
+    the means of all pairs) and the interval that belongs to `wilcoxon`: the shifts the signed-rank test does
+    not reject (Hollander and Wolfe, Nonparametric Statistical Methods, 1999, sec. 3.2 and 3.3), so interval
+    and test never contradict. `level` is the exact level, at least the one asked for; below `MIN_SCENES`
+    differences no such interval exists: low, high and level are None."""
+    d = np.asarray(diffs, dtype=float)
+    n = len(d)
+    i, j = np.triu_indices(n)
+    pairs = np.sort((d[i] + d[j]) / 2)
+    out = {"estimate": float(np.median(pairs)), "low": None, "high": None, "level": None, "n": n}
+    count = [1]
+    for r in range(1, n + 1):  # the number of sign patterns with every rank sum
+        count = [(count[k] if k < len(count) else 0) + (count[k - r] if k >= r else 0) for k in range(len(count) + r)]  # fmt: skip
+    below = np.cumsum(count) / 2**n
+    cut = int(np.sum(below <= (1 - level) / 2))  # rank sums that are rejected on one side
+    if cut:
+        out.update(low=float(pairs[cut - 1]), high=float(pairs[-cut]), level=float(1 - 2 * below[cut - 1]))  # fmt: skip
+    return out
 
 
 def _note(scenes: int, methods: int) -> str | None:

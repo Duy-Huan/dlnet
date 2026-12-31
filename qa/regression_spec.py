@@ -1281,6 +1281,10 @@ SPEC: dict[str, tuple[str, object]] = {
         "reason",
         "needs a CUDA GPU, which the machines of the matrix do not have; the unit test in test_regression.py uses a network whose first step is slow",
     ),
+    "BUG-354": (
+        "reason",
+        "what a figure looks like at its edge; the rows check that a figure is written, not where its text ends, unit test in test_regression.py",
+    ),
     "BUG-357": (
         "reason",
         "a fusion design of a cube with 200 bands takes minutes on the machines of the matrix; unit tests in test_regression.py",

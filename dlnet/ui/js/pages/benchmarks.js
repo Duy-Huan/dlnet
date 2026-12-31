@@ -55,7 +55,7 @@ function benchmarkParts(g) {
 }
 
 export async function viewBenchmark(main, name) {
-  const top = (g) => [crumbs({ label: t("nav.benchmarks"), href: "#/results/benchmarks" }, { label: name }), head(name, g.tables ? t("bench.suite_lead") : t("bench.single_lead"))];
+  const top = (g) => [crumbs({ label: t("nav.benchmarks"), href: "#/results/benchmarks" }, { label: name }), head(name, g.tables ? t("bench.suite_lead") : t("bench.single_lead"), ctaLink("#/results/paper/" + encodeURIComponent(name), t("paper.open"), true))];
   const { suites } = await tool("dlnet_benchmark", { action: "list" });
   const isSuite = suites.some((s) => s.id === name);
   const load = () => tool("dlnet_benchmark", isSuite ? { action: "suite_show", suite: name } : { action: "show", benchmark: name });

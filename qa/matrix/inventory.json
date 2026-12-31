@@ -7621,6 +7621,22 @@
   "group": "ui",
   "what": "dashboard endpoint /api/overview"
  },
+ "ui:api:/api/paper": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/paper"
+ },
+ "ui:api:/api/paper/figure": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/paper/figure"
+ },
+ "ui:api:/api/paper/project": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/paper/project"
+ },
+ "ui:api:/api/paper/show": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/paper/show"
+ },
  "ui:api:/api/projects": {
   "group": "ui",
   "what": "dashboard endpoint /api/projects"
@@ -7773,6 +7789,14 @@
   "group": "ui",
   "what": "dashboard endpoint /api/table"
  },
+ "ui:api:/api/task/choices": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/task/choices"
+ },
+ "ui:api:/api/task/parts": {
+  "group": "ui",
+  "what": "dashboard endpoint /api/task/parts"
+ },
  "ui:api:/api/tool/*": {
   "group": "ui",
   "what": "dashboard endpoint family /api/tool/*"
@@ -7904,6 +7928,14 @@
  "ui:asset:js/pages/new.js": {
   "group": "ui",
   "what": "dashboard script js/pages/new.js loads"
+ },
+ "ui:asset:js/pages/new_task.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/new_task.js loads"
+ },
+ "ui:asset:js/pages/paper.js": {
+  "group": "ui",
+  "what": "dashboard script js/pages/paper.js loads"
  },
  "ui:asset:js/pages/project_common.js": {
   "group": "ui",
@@ -8197,6 +8229,10 @@
   "group": "ui",
   "what": "dashboard page #/results/models"
  },
+ "ui:page:results/paper": {
+  "group": "ui",
+  "what": "dashboard page #/results/paper"
+ },
  "ui:page:results/run": {
   "group": "ui",
   "what": "dashboard page #/results/run"
@@ -8301,6 +8337,10 @@
   "group": "ui",
   "what": "dashboard state `notfound.toolbox`"
  },
+ "ui:state:paper.empty": {
+  "group": "ui",
+  "what": "dashboard state `paper.empty`"
+ },
  "ui:state:run.map.empty": {
   "group": "ui",
   "what": "dashboard state `run.map.empty`"
@@ -8316,5 +8356,9 @@
  "ui:state:sweep.empty": {
   "group": "ui",
   "what": "dashboard state `sweep.empty`"
+ },
+ "ui:state:task.loading": {
+  "group": "ui",
+  "what": "dashboard state `task.loading`"
  }
 }
