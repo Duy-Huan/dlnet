@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import view, view_draw
 from .service import NAME, ServiceError, Workspace
+from .ui_toolbox import sanitize_svg
 
 FOLDERS = {"run": "runs", "trial": "trials", "benchmark": "benchmarks"}
 PNG = "data:image/png;base64,"
@@ -87,7 +88,9 @@ def pictures(ws: Workspace, q: dict) -> dict:
 @_answer
 def pixel(ws: Workspace, q: dict) -> dict:
     row, col = _pixel(q) or (0, 0)
-    return view_draw.pixel(_scene(ws, q), row, col)
+    res = view_draw.pixel(_scene(ws, q), row, col)
+    # inside the page: the style sheet of a stand-alone SVG would colour every other SVG there
+    return {**res, "svg": sanitize_svg(res["svg"])} if res.get("svg") else res
 
 
 @_answer
@@ -96,5 +99,8 @@ def figure(ws: Workspace, q: dict) -> dict:
     scene, at = _scene(ws, q), _pixel(q)
     name = q["source"].replace("/", "-")
     if q.get("as") == "png":
-        return {"name": f"{name}.png", "href": PNG + base64.b64encode(view_draw.sheet(scene)).decode("ascii")}
+        return {
+            "name": f"{name}.png",
+            "href": PNG + base64.b64encode(view_draw.sheet(scene)).decode("ascii"),
+        }
     return {"name": f"{name}.svg", "svg": view_draw.figure(scene, at)}

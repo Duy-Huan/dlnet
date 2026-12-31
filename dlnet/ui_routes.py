@@ -8,7 +8,16 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from . import __version__, cli_schema, exp_service, mcp_tools, start_flow, ui_examples, ui_toolbox, ui_view
+from . import (
+    __version__,
+    cli_schema,
+    exp_service,
+    mcp_tools,
+    start_flow,
+    ui_examples,
+    ui_toolbox,
+    ui_view,
+)
 from . import projects_service as ps
 from .ui_app import browse, reveal
 from .ui_state import load_state, mcp_settings, save_mcp_settings

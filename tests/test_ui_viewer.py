@@ -13,7 +13,7 @@ import pytest
 from test_view_draw import cls_folder, sr_folder
 from test_view_keep import scene
 
-from dlnet import benchmark, cli, service, trials, ui_routes, ui_view, view
+from dlnet import benchmark, cli, service, trials, ui_routes, ui_view, view, view_draw
 
 UI = Path(ui_view.__file__).parent / "ui"
 
@@ -34,7 +34,9 @@ def ws(tmp_path_factory):
 
 
 def ask(ws, route, **q):
-    return ui_routes._GET_ROUTES["/api/view" + route](SimpleNamespace(ws=ws), {k: str(v) for k, v in q.items()}, {})
+    return ui_routes._GET_ROUTES["/api/view" + route](
+        SimpleNamespace(ws=ws), {k: str(v) for k, v in q.items()}, {}
+    )
 
 
 def test_the_page_learns_what_there_is_or_why_there_is_nothing(ws):
@@ -63,7 +65,12 @@ def test_a_benchmark_is_a_source(ws):
 def test_pictures_pixel_and_figure_take_the_choices_of_the_page(ws):
     q = {"source": "run/sr", "ids": "top1,ref1", "band": 1, "box": "0,0,20,30"}
     res = ask(ws, "/pictures", **q)
-    assert [p["id"] for p in res["panels"]] == ["truth", "top1", "ref1"] and res["box"] == [0, 0, 20, 30]
+    assert [p["id"] for p in res["panels"]] == ["truth", "top1", "ref1"] and res["box"] == [
+        0,
+        0,
+        20,
+        30,
+    ]
     assert [r["id"] for r in ask(ws, "/pixel", **q, at="3,4")["rows"]] == ["top1", "ref1"]
     svg = ask(ws, "/figure", **q, at="3,4")
     assert svg["name"] == "run-sr.svg" and svg["svg"].count("<image") == 6
@@ -82,6 +89,13 @@ def test_a_choice_that_makes_no_sense_is_named(ws, q, word):
     assert e.value.error_id == "E-ARGS-INVALID"
 
 
+def test_the_spectrum_brings_no_style_sheet_into_the_page(ws):
+    """Inside the page a rule for `svg` covered every picture, and the icons, with the ground of the plot."""
+    res = ask(ws, "/pixel", source="run/sr", at="3,3")
+    assert "<polyline" in res["svg"] and "<style" not in res["svg"]
+    assert "<style" in view_draw.pixel(ui_view._scene(ws, {"source": "run/sr"}), 3, 3)["svg"]
+
+
 def test_pictures_that_cannot_be_read_say_what_to_do(ws, tmp_path):
     sr_folder(tmp_path)
     (ws.root / "runs/broken").mkdir(exist_ok=True)
@@ -97,20 +111,29 @@ def test_pictures_that_cannot_be_read_say_what_to_do(ws, tmp_path):
 
 def test_a_benchmark_keeps_the_pictures_of_seed_0_and_one_truth():
     s = {"id": "b"}
-    got = [benchmark._pictures_of(s, {"phase": p, "seed": n}) for p, n in (("eval", 0), ("eval", 1), ("tune", 1000))]
+    got = [
+        benchmark._pictures_of(s, {"phase": p, "seed": n})
+        for p, n in (("eval", 0), ("eval", 1), ("tune", 1000))
+    ]
     assert got == [{"shared": "benchmarks/b/view"}, {"mb": 0}, {"mb": 0}]
 
 
 def test_the_command_of_a_training_gets_its_rule(tmp_path):
     seen = []
-    jobs = SimpleNamespace(submit=lambda *a, env=None, **k: seen.append(env) or SimpleNamespace(id="j"))
+    jobs = SimpleNamespace(
+        submit=lambda *a, env=None, **k: seen.append(env) or SimpleNamespace(id="j")
+    )
     t = trials.Trials(service.Workspace(tmp_path), jobs)
     t._argv = lambda d, rec: []  # type: ignore[method-assign]
     t._save = lambda d, rec: None  # type: ignore[method-assign]
     for rule in (None, {"mb": 0}, {"shared": "benchmarks/b/view"}):
         t._launch(tmp_path, {"id": "x", "backend": "local", "package": "p", "view": rule})
     names = [{k: v for k, v in e.items() if "VIEW" in k} for e in seen]
-    assert names == [{}, {"DLNET_VIEW_MB": "0"}, {"DLNET_VIEW_SHARED": str(t.ws.root / "benchmarks/b/view")}]
+    assert names == [
+        {},
+        {"DLNET_VIEW_MB": "0"},
+        {"DLNET_VIEW_SHARED": str(t.ws.root / "benchmarks/b/view")},
+    ]
 
 
 @pytest.fixture(scope="module")
@@ -125,7 +148,9 @@ def designed(tmp_path_factory):
 
 
 @pytest.mark.parametrize("old", [False, True])
-def test_a_training_keeps_its_pictures_also_from_a_package_of_an_older_version(designed, tmp_path, old, monkeypatch):
+def test_a_training_keeps_its_pictures_also_from_a_package_of_an_older_version(
+    designed, tmp_path, old, monkeypatch
+):
     """The copy of an old package gets view_keep.py; its own core.py stays what it is, with one call added."""
     import shutil
 
@@ -137,14 +162,23 @@ def test_a_training_keeps_its_pictures_also_from_a_package_of_an_older_version(d
     if old:
         (root / "runs/r" / name / "view_keep.py").unlink()
         core = root / "runs/r" / name / "core.py"
-        core.write_text(core.read_text().replace("        _keep_view(tr, track)\n", "").replace("view_keep", "gone"))
+        core.write_text(
+            core.read_text()
+            .replace("        _keep_view(tr, track)\n", "")
+            .replace("view_keep", "gone")
+        )
         manifest.seal(root / "runs/r" / name)
     seen = {}
     jobs = SimpleNamespace(submit=lambda kind, argv, env=None, **k: seen.update(argv=argv, env=env) or SimpleNamespace(id="j"),
                            state_of=lambda i: {"status": "queued"})  # fmt: skip
     t = trials.Trials(service.Workspace(root), jobs)
     rec = t.start(f"runs/r/{name}", "data/c.npy", {"epochs": 1, "device": "cpu"})
-    subprocess.run(seen["argv"], env={**os.environ, **seen["env"], "PYTHONPATH": ""}, check=True, capture_output=True)
+    subprocess.run(
+        seen["argv"],
+        env={**os.environ, **seen["env"], "PYTHONPATH": ""},
+        check=True,
+        capture_output=True,
+    )
     doc = view.of_trial(root, {**rec, "plugin": "hsi_sr"})
     assert [p["id"] for p in doc["pictures"]] == ["truth", "net", "input"]
     result = json.loads((root / "trials" / rec["id"] / "result.json").read_text())
@@ -178,6 +212,6 @@ def test_every_picture_has_a_text_and_every_state_a_sentence():
     text, words = _js("viewer.js"), json.loads((UI / "i18n/en.json").read_text())
     for state in ("run", "trial", "many", "benchmark", "damaged"):
         assert words[f"view.none.{state}"].endswith(".")
-    assert all("alt" in m for m in re.findall(r'h\("img", \{([^}]*)', text)) and "aria-label" in text
-
-
+    assert (
+        all("alt" in m for m in re.findall(r'h\("img", \{([^}]*)', text)) and "aria-label" in text
+    )

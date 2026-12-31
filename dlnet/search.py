@@ -468,7 +468,9 @@ def eval_runs(
                 continue
             if cache:
                 cache.put_samples(key, kept)
-                if shown is not None and first is None:  # a trainer of stage 1 is trained again anyway
+                if (
+                    shown is not None and first is None
+                ):  # a trainer of stage 1 is trained again anyway
                     cache.put_picture(key, fold["view"], shown)
                 cache.put(key, hit)
         elif i == 0 and pictures is not None:

@@ -910,6 +910,23 @@ Layout: `pyproject.toml`, `src/<pkg>/` (`data.py`, `models/`, `losses.py`, `metr
 
 `dlnet project check` adds to the secret, size and `.gitignore` checks: the config of every logged experiment is committed and unchanged, data hashes match `data/manifest.json`, the splits file has a seed and fractions that sum to 1, or stored indices with a matching hash (template `hsi-sr`: a scale and two regions per scene), and is committed unchanged, `requirements.lock` exists, and no finished run came from a dirty tree or an unknown commit. A manifest or a `run.json` that cannot be read is an error of the report (`manifest_malformed`, `run_malformed`). `dlnet project promote LAB_DIR` is safe to repeat: it refuses, with nothing changed, to overwrite a file of yours in `notebooks/<lab>/` (also a copy you edited there), and a second lab with the same name. `research` is the default template; `--template hsi-sr` is described below; `--template bare` creates the small repository without the layout, and `--dest`, `--git` and `--github` never change the template. Log statuses are `planned`, `running`, `done`, `failed`, `abandoned`, plus `merged` and `rejected`, which the experiment merge and close of a later release write; `project check` refuses any other status.
 
+### See what the networks did
+
+For `hsi`, `hsi_sr` (also fusion) and `image_restoration`, the run page of the dashboard has the card **What the networks made of the test region**. The Lab shows the same card for a training that has ended.
+
+- **Pictures side by side**: the truth, the networks in the order of the table, the classical methods. True colour uses one contrast for all, taken from the truth, so a darker picture really is darker; or choose one band in grey. PSNR and SAM under a picture are of this picture: the training with seed 0. The table of results has the mean over all runs.
+- **Error maps** below, all on one scale with its legend.
+- **One pixel**: click a picture, or use the arrow keys (Shift: ten pixels). You see its spectrum for every method and the spectral angle to the truth. The axis is in nanometres when the file has `wavelengths` or you gave `--wavelengths`.
+- **Zoom**: drag over a picture, or press Zoom in; all pictures show the same part.
+- **Classification**: the map of every method next to the truth, a map of right and wrong pixels, and the accuracy of every class. Class names come from `class_names` in the data file, when it has them.
+- **For the paper**: *Figure as SVG* is what is on the screen, 17 cm wide; *Pictures as PNG* has the pictures alone.
+
+**Disk space.** The pictures are in `view/` of the run folder (`view.json` and one `.npz` per picture, 16-bit numbers), at most about 25 MB. A larger test region is cut to its middle, all bands stay, and the page says so. `--view-mb 100` keeps more, `--view-mb 0` keeps none; for trainings and benchmarks set `DLNET_VIEW_MB`. A benchmark keeps the pictures of seed 0 only and the truth once; the trainings of a sweep or an ablation study keep none, and neither do trainings on Colab.
+
+**A run without pictures** was made before v2.22.0 or with `--view-mb 0`: run its command again, or train one of its networks.
+
+`dlnet pack` leaves `view/` out, because the truth in it is a part of your data; `--with-data` puts it in. If you hand over a run folder yourself, delete `view/` first when the data must not be passed on.
+
 ### Start a thesis project: hyperspectral super-resolution (`--template hsi-sr`)
 
 The same project as above, with the parts of a super-resolution study in place of the toy classifier. From an empty folder to the first table:

@@ -61,7 +61,10 @@ def test_a_region_that_fits_is_kept_whole_and_the_scores_are_those_of_the_predic
     view = view_keep.of(d, 25.0)
     up = bicubic(d)
     full = core.sr_metrics(d["y_raw"]["te"], up, 4)
-    view.write(tmp_path / "view", [view.truth(), view.row("ref1", "bicubic", "reference", view.keep(up), full)])
+    view.write(
+        tmp_path / "view",
+        [view.truth(), view.row("ref1", "bicubic", "reference", view.keep(up), full)],
+    )
     doc, values = read(tmp_path / "view")
     assert (doc["kind"], doc["scale"], doc["bands"], doc["cut"]) == ("cube", 4, 4, False)
     assert values["ref1"].dtype == np.float16 and values["ref1"].shape == up.shape
@@ -71,7 +74,9 @@ def test_a_region_that_fits_is_kept_whole_and_the_scores_are_those_of_the_predic
     ref = doc["pictures"][1]
     assert ref["scores"]["psnr"] == full["psnr"] and ref["images"][0]["psnr"] == full["psnr"]
     r, c, h, w = d["info"]["regions"]["test"]
-    assert doc["images"] == [{"scene": 0, "region": [r, c, h, w], "row": r, "col": c, "height": h, "width": w}]
+    assert doc["images"] == [
+        {"scene": 0, "region": [r, c, h, w], "row": r, "col": c, "height": h, "width": w}
+    ]
     assert len(doc["blocks"]) == len(up) and doc["blocks"][0] == [0, 0, 0]
 
 
@@ -82,14 +87,22 @@ def test_a_larger_region_is_cut_to_whole_blocks_of_its_middle(tmp_path):
     view = view_keep.of(d, room)
     assert view.cut and 0 < len(view.rows) <= n // 2
     up = bicubic(d)
-    row = view.row("top1", "net", "network", view.keep(up), core.sr_metrics(d["y_raw"]["te"], up, 4))
+    row = view.row(
+        "top1", "net", "network", view.keep(up), core.sr_metrics(d["y_raw"]["te"], up, 4)
+    )
     view.write(tmp_path / "v", [view.truth(), row])
     doc, values = read(tmp_path / "v")
     image = doc["images"][0]
     assert doc["cut"] and image["height"] * image["width"] < image["region"][2] * image["region"][3]
     lines, cols = (doc["images"][0][k] for k in ("height", "width"))
-    middle = image["row"] - image["region"][0] + lines / 2, image["col"] - image["region"][1] + cols / 2
-    assert abs(middle[0] - image["region"][2] / 2) <= h and abs(middle[1] - image["region"][3] / 2) <= w
+    middle = (
+        image["row"] - image["region"][0] + lines / 2,
+        image["col"] - image["region"][1] + cols / 2,
+    )
+    assert (
+        abs(middle[0] - image["region"][2] / 2) <= h
+        and abs(middle[1] - image["region"][3] / 2) <= w
+    )
     part = core.sr_errors(values["truth"].astype(float), values["top1"].astype(float), 4)
     assert doc["pictures"][1]["images"][0]["psnr"] == pytest.approx(part["psnr"], abs=1e-9)
     assert doc["pictures"][1]["scores"]["psnr"] != pytest.approx(part["psnr"], abs=1e-9)
@@ -111,7 +124,7 @@ def test_one_block_that_is_too_large_is_cut_inside():
 def test_many_scenes_give_a_few_images_and_the_document_says_of_how_many():
     cubes = np.stack([scene(64, 64, seed=s) for s in range(20)])
     d = build(cubes, split="cube")
-    c, h, w = d["y_raw"]["te"].shape[1:]
+    c, _, _ = d["y_raw"]["te"].shape[1:]
     view = view_keep.of(d, 8.1 * 2 * c * 64 * 64 * 2 / 1e6 * view_keep.PACKED)
     assert len(view.images) == 2 and view.scenes == 4 and view.cut
     assert len(view_keep.of(d, 25.0).images) == 4
@@ -178,7 +191,9 @@ def test_the_input_of_super_resolution_is_its_bicubic_enlargement():
     view = view_keep.of(d, 25.0)
     row = view.input(d)
     assert (row["values"] == view.keep(bicubic(d))).all() and row["name"] == "bicubic_interpolation"
-    assert row["scores"]["psnr"] == pytest.approx(core.sr_metrics(d["y_raw"]["te"], bicubic(d), 4)["psnr"])
+    assert row["scores"]["psnr"] == pytest.approx(
+        core.sr_metrics(d["y_raw"]["te"], bicubic(d), 4)["psnr"]
+    )
 
 
 def test_an_old_data_module_without_regions_still_gives_its_input(monkeypatch):
@@ -297,9 +312,12 @@ def test_the_files_of_a_package_write_the_view_without_dlnet(tmp_path):
 
     env = {**os.environ, "DLNET_TRACK": str(tmp_path), "PYTHONPATH": ""}
     subprocess.run([sys.executable, "go.py"], cwd=tmp_path, env=env, check=True)
-    doc, values = read(tmp_path / "view")
+    _, values = read(tmp_path / "view")
     assert np.allclose(values["net"], values["input"], atol=2e-3)
 
 
 def test_numbers_that_json_does_not_know_become_plain_or_null():
-    assert view_keep._plain({1: np.float32(0.5), "a": (float("nan"), np.int64(3))}) == {"1": 0.5, "a": [None, 3]}
+    assert view_keep._plain({1: np.float32(0.5), "a": (float("nan"), np.int64(3))}) == {
+        "1": 0.5,
+        "a": [None, 3],
+    }

@@ -48,7 +48,6 @@ export function moved([row, col], key, fast, [r, c, hh, w]) {
   return [within(row + n * d[0], r, r + hh - 1), within(col + n * d[1], c, c + w - 1)];
 }
 
-const middle = ([r, c, hh, w]) => [r + Math.floor(hh / 2), c + Math.floor(w / 2)];
 const inside = ([row, col], [r, c, hh, w]) => row >= r && row < r + hh && col >= c && col < c + w;
 const percent = (x) => (x === null || x === undefined ? "—" : (100 * x).toFixed(1));
 
@@ -58,6 +57,9 @@ export function cellText(cell, plain) {
   const f = plain ? (x) => fmt(x, 3) : percent;
   return f(cell.mean) + (cell.std === null || cell.std === undefined ? "" : " ± " + f(cell.std));
 }
+
+/** The end of a scale: three digits, no zeros behind them. */
+export const scaleText = (x) => String(Number(Number(x).toPrecision(3)));
 
 /** The numbers under a picture: they are those of this picture. */
 export function scoreText(s) {
@@ -113,7 +115,7 @@ function pixelTable(info, r) {
 
 /** Give the browser a file that the server made. */
 async function save(source, st, as) {
-  const f = await api("GET", viewQuery("figure", source, st, { as, at: st.at.join(",") }));
+  const f = await api("GET", viewQuery("figure", source, st, { as, at: (st.at || []).join(",") }));
   const href = f.href || URL.createObjectURL(new Blob([f.svg], { type: "image/svg+xml" }));
   h("a", { href, download: f.name }).click();
   if (!f.href) setTimeout(() => URL.revokeObjectURL(href), 10000);
@@ -132,7 +134,7 @@ function content(source, info) {
   const trouble = (e) => put(scale, h("p", { class: "bad", role: "alert" }, e.message));
   const part = () => st.box || [0, 0, ...shown.size];
 
-  const drawRings = () => { for (const s of grid.querySelectorAll("svg")) s.replaceChildren(...ring(st.at, part())); };
+  const drawRings = () => { for (const s of grid.querySelectorAll("svg")) put(s, ring(st.at, part())); };
   async function drawPixel() {
     const mine = ++askedPixel;
     const r = await api("GET", viewQuery("pixel", source, st, { at: st.at.join(",") }));
@@ -150,12 +152,12 @@ function content(source, info) {
     if (mine !== asked) return;
     grid.removeAttribute("aria-busy");
     shown = r;
-    if (!st.at || !inside(st.at, r.box)) st.at = middle(r.box);
+    if (!st.at || !inside(st.at, r.box)) st.at = r.start;
     const keep = document.activeElement && grid.contains(document.activeElement) ? document.activeElement.dataset.id : null;
     put(grid, r.panels.map((p) => panel(p, r)));
     if (keep) { const again = [...grid.querySelectorAll("button")].find((b) => b.dataset.id === keep); if (again) again.focus(); }
     drawRings();
-    put(scale, cube ? [h("span", { class: "num" }, "0"), h("img", { class: "view-ramp", src: r.ramp, alt: t("view.ramp_alt") }), h("span", { class: "num" }, t("view.top", { v: fmt(r.top, 6) })),
+    put(scale, cube ? [h("span", { class: "num" }, "0"), h("img", { class: "view-ramp", src: r.ramp, alt: t("view.ramp_alt") }), h("span", { class: "num" }, t("view.top", { v: scaleText(r.top) })),
       h("span", {}, r.band === null ? t("view.error_mean") : t("view.error_band"))] : h("span", {}, t("view.map_legend")),
       cube ? h("span", { class: "muted" }, t("view.shows", { what: r.bands })) : null);
     await drawPixel();

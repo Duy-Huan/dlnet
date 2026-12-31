@@ -6,6 +6,7 @@ All pictures of a view share one contrast, taken from the truth, and all error m
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import numpy as np
 
@@ -14,7 +15,10 @@ from .toolbox.plot import core as plot
 
 SIDE = 480  # pixels of the longest side of a picture on the page; a figure has them all
 SHOWN = 6  # methods that are drawn before anybody chose
-RIGHT, WRONG = (214, 226, 240), (176, 28, 28)  # they also differ in lightness
+RIGHT, WRONG = (
+    (118, 170, 219),
+    (150, 18, 22),
+)  # they differ in lightness too, and from no test pixel
 DASHES = ("", "7 3", "2 2", "8 3 2 3")
 INPUTS = ("bicubic_interpolation", "degraded_input")
 
@@ -35,7 +39,9 @@ class Scene:
             about = doc["images"][self.image]
             self.size = (about["height"], about["width"])
             self.corner = (about["row"], about["col"])
-            self.blocks = [(n, r, c) for n, (k, r, c) in enumerate(doc["blocks"]) if k == self.image]
+            self.blocks = [
+                (n, r, c) for n, (k, r, c) in enumerate(doc["blocks"]) if k == self.image
+            ]
         else:
             self.size, self.corner = tuple(doc["shape"]), (0, 0)
         self.box = self._box(box)
@@ -98,10 +104,19 @@ class Scene:
         truth = self.cut(full)
         look = self.look(full) if self.cube else None
         draw = look.draw if look else picture.classes
-        out, errors = [{"id": "truth", "name": "truth", "kind": "truth", "rgb": draw(truth), "scores": {}}], []
+        out, errors = (
+            [{"id": "truth", "name": "truth", "kind": "truth", "rgb": draw(truth), "scores": {}}],
+            [],
+        )
         for p in self.shown:
             pred = self.cut(self.full(p))
-            row = {"id": p["id"], "name": p["name"], "kind": p["kind"], "scores": self.scores(p), "rgb": draw(pred)}
+            row = {
+                "id": p["id"],
+                "name": p["name"],
+                "kind": p["kind"],
+                "scores": self.scores(p),
+                "rgb": draw(pred),
+            }
             if self.cube:
                 errors.append(self.error(truth, pred))
             else:
@@ -125,7 +140,11 @@ class Scene:
         at = lambda b: f"{b + 1}" + (f" ({waves[b]:g} nm)" if waves else "")
         if self.band is not None:
             return f"band {at(self.band)}"
-        return "bands " + ", ".join(at(b) for b in picture.rgb_bands(n, waves)) + " as red, green, blue"
+        return (
+            "bands "
+            + ", ".join(at(b) for b in picture.rgb_bands(n, waves))
+            + " as red, green, blue"
+        )
 
 
 def _default(methods: list[dict]) -> list[str]:
@@ -217,6 +236,17 @@ def _share(values: np.ndarray, truth: np.ndarray, k: int) -> dict:
     return {"mean": float((values[at] == k).mean()) if at.any() else None, "std": None}
 
 
+def start(scene: Scene) -> list[int]:
+    """The pixel to begin with: the one nearest to the middle of the part that has something to show."""
+    truth = scene.cut(scene.full(scene.truth))
+    r, c, h, w = scene.box
+    there = np.argwhere(np.isfinite(truth[:, :, 0]) if scene.cube else truth > 0)
+    if not len(there):
+        return [r + h // 2, c + w // 2]
+    y, x = there[int(np.argmin(np.abs(there - (h // 2, w // 2)).sum(1)))]
+    return [r + int(y), c + int(x)]
+
+
 def pictures(scene: Scene) -> dict:
     """The panels as addresses of PNG pictures, small enough for the page."""
     rows, top = scene.panels()
@@ -228,7 +258,14 @@ def pictures(scene: Scene) -> dict:
         if "error" in p:
             row["error"] = picture.data_uri(picture.thin(p["error"], SIDE)[0])
         out.append(row)
-    res = {"panels": out, "box": [r, c, h, w], "size": list(scene.size), "corner": list(scene.corner), "step": step}
+    res = {
+        "panels": out,
+        "box": [r, c, h, w],
+        "size": list(scene.size),
+        "corner": list(scene.corner),
+        "step": step,
+        "start": start(scene),
+    }
     if scene.cube:
         ramp = np.linspace(0, 1, 128)[None].repeat(6, 0)
         res |= {"top": top, "ramp": picture.data_uri(picture.heat(ramp, 1.0)), "bands": scene.bands_text(),
@@ -245,7 +282,12 @@ def _angle(a: np.ndarray, b: np.ndarray) -> float | None:
 def pixel(scene: Scene, row: int, col: int) -> dict:
     """One pixel of the image: the spectra and the angle of every method, or the class each one gave."""
     row, col = _within(row, scene.size[0], "row"), _within(col, scene.size[1], "column")
-    res = {"row": row, "col": col, "scene_row": scene.corner[0] + row, "scene_col": scene.corner[1] + col}
+    res = {
+        "row": row,
+        "col": col,
+        "scene_row": scene.corner[0] + row,
+        "scene_col": scene.corner[1] + col,
+    }
     truth = scene.full(scene.truth)[row, col]
     if not scene.cube:
         return {**res, "empty": not truth, "truth": _class_name(scene.doc, truth),
@@ -287,7 +329,9 @@ def spectrum(lines, waves, marks, x: float, y: float, width: float, height: floa
              muted: str = "currentColor") -> list[str]:  # fmt: skip
     """The spectra (`lines`: [(name, values)], the truth first) as SVG elements in a box, with a legend of three
     columns under it. The x axis has the wavelengths, else the numbers of the bands."""
-    bands = np.arange(1, len(lines[0][1]) + 1) if waves is None else np.asarray(waves, dtype=float)
+    bands: Any = (
+        np.arange(1, len(lines[0][1]) + 1) if waves is None else np.asarray(waves, dtype=float)
+    )
     order = np.argsort(bands, kind="stable")
     low, high = min(float(v.min()) for _, v in lines), max(float(v.max()) for _, v in lines)
     ticks = plot.nice_ticks(low, high, 4)
@@ -318,7 +362,32 @@ def spectrum(lines, waves, marks, x: float, y: float, width: float, height: floa
 
 
 def _short(name: str, most: int) -> str:
-    return name if len(name) <= most else name[: most - 3] + "..."
+    """Names often differ only at their end, so the middle goes."""
+    end = (most - 3) // 2
+    return name if len(name) <= most else name[: most - 3 - end] + "..." + name[len(name) - end :]
+
+
+def _lines(name: str, most: int) -> list[str]:
+    """The whole name in lines of at most `most` letters, broken after `_`, `-`, `:` or a space when it can be."""
+    out = []
+    while len(name) > most:
+        at = max(name.rfind(c, 0, most) for c in "_-: ") + 1 or most
+        out.append(name[:at].rstrip())
+        name = name[at:]
+    return [*out, name]
+
+
+def _caption(p: dict, name: list[str], x: float, y: float) -> list[str]:
+    out = [
+        plot.text(x, y + 13 + 12 * k, part, anchor="middle", size=11, fill=INK)
+        for k, part in enumerate(name)
+    ]
+    return [
+        *out,
+        plot.text(
+            x, y + 13 + 12 * len(name), numbers(p["scores"]), anchor="middle", size=10, fill=GREY
+        ),
+    ]
 
 
 # ------------------------------------------------------------------------------ the figure of a paper
@@ -356,18 +425,22 @@ def figure(scene: Scene, at: tuple[int, int] | None = None) -> str:
     y = 4.0
     for start in range(0, len(rows), cols):
         line = rows[start : start + cols]
+        names = [_lines(p["name"], int(side / 5.6)) for p in line]
+        under = y + tall + 20 + 12 * max(map(len, names))
+        ring: list[str] = []
         for k, p in enumerate(line):
             x = k * (side + GAP)
-            body.append(_img(p["rgb"], x, y, side, tall))
             if at is not None and scene.cube:
-                body += _marker(scene, at, x, y, side, tall)
-            middle = x + side / 2
-            body.append(plot.text(middle, y + tall + 13, _short(p["name"], int(side / 5.6)), anchor="middle", size=11, fill=INK))
-            body.append(plot.text(middle, y + tall + 25, numbers(p["scores"]), anchor="middle", size=10, fill=GREY))
+                ring = _marker(scene, at, x, y, side, tall)
+            body += [
+                _img(p["rgb"], x, y, side, tall),
+                *ring,
+                *_caption(p, names[k], x + side / 2, y + tall),
+            ]
             if "error" in p:
-                body.append(_img(p["error"], x, y + tall + 32, side, tall))
-                body.append(plot.rect(x, y + tall + 32, side, tall, stroke=GREY, width=0.4))
-        y += 2 * tall + 46
+                body.append(_img(p["error"], x, under, side, tall))
+                body.append(plot.rect(x, under, side, tall, stroke=GREY, width=0.4))
+        y = under + tall + 14
     body += _scale(scene, top, y)
     y += 38
     if at is not None:
@@ -377,7 +450,9 @@ def figure(scene: Scene, at: tuple[int, int] | None = None) -> str:
         if all(np.isfinite(v).all() for _, v in got):
             unit = lambda v: v.astype(np.float64) * scene.doc["hi"] + scene.doc["lo"]
             waves = scene.doc.get("wavelengths")
-            body += spectrum([(n, unit(v)) for n, v in got], waves, _marks(scene), 0, y, PAGE, 200, INK, GREY)
+            body += spectrum(
+                [(n, unit(v)) for n, v in got], waves, _marks(scene), 0, y, PAGE, 200, INK, GREY
+            )
             y += 206 + 16 * math.ceil(len(got) / 3)
     head = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {PAGE:g} {y:.0f}" width="17cm" '
             f'height="{17 * y / PAGE:.2f}cm" font-family="Helvetica,Arial,sans-serif" role="img">')  # fmt: skip
@@ -400,11 +475,19 @@ def _scale(scene: Scene, top: float, y: float) -> list[str]:
     if not scene.cube:
         out = []
         for x, colour, word in ((0, RIGHT, "right"), (90, WRONG, "wrong"), (190, picture.NOTHING, "no test pixel")):  # fmt: skip
-            out.append(plot.rect(x, y, 14, 10, fill="#{:02x}{:02x}{:02x}".format(*colour), stroke=GREY, width=0.4))
+            out.append(
+                plot.rect(
+                    x, y, 14, 10, fill="#{:02x}{:02x}{:02x}".format(*colour), stroke=GREY, width=0.4
+                )
+            )
             out.append(plot.text(x + 19, y + 9, word, size=10, fill=INK))
         return out
     ramp = picture.heat(np.linspace(0, 1, 256)[None], 1.0)
-    what = "mean absolute error over the bands" if scene.band is None else f"absolute error, {scene.bands_text()}"
+    what = (
+        "mean absolute error over the bands"
+        if scene.band is None
+        else f"absolute error, {scene.bands_text()}"
+    )
     return [_img(ramp, 0, y, 200, 9), plot.rect(0, y, 200, 9, stroke=GREY, width=0.4),
             plot.text(0, y + 21, "0", size=10, fill=INK), plot.text(200, y + 21, f"{top:g} and more", anchor="middle", size=10, fill=INK),
             plot.text(260, y + 9, what, size=10, fill=INK)]  # fmt: skip

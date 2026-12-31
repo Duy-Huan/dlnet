@@ -29,7 +29,9 @@ HERE = Path(__file__).resolve().parent
 FORMAT = 1
 DOC = "view.json"
 LIMIT_MB = 25.0
-PICTURES = 8  # truth, three networks and four classical methods share the limit; more get smaller shares
+PICTURES = (
+    8  # truth, three networks and four classical methods share the limit; more get smaller shares
+)
 PACKED = 0.8  # size of deflated float16 images against the raw ones (measured on PaviaU: 0.77)
 FEW_IMAGES, SMALL = 4, 64 * 64  # several scenes: a few images of at least so many pixels
 LARGEST = 65000.0  # float16 ends at 65504
@@ -121,7 +123,9 @@ class _View:
         self.y, self.cut = np.asarray(data["y_raw"]["te"]), False
         self.digest = digest(self.y)
         self.names = data.get("class_names")
-        self.references: list[dict] = []  # `dlnet design` puts the pictures of the classical methods here
+        self.references: list[
+            dict
+        ] = []  # `dlnet design` puts the pictures of the classical methods here
         self.unit = str((data.get("split") or {}).get("unit") or "")
         self.task = str((data.get("info") or {}).get("task") or data["task"])
 

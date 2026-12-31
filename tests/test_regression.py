@@ -6116,7 +6116,7 @@ def _bench_workspace(tmp_path, monkeypatch, **board):
     )
     store: dict = {}
 
-    def start(package, data, hp, title=""):
+    def start(package, data, hp, title="", view=None):
         tid = f"tr-{len(store)}"
         store[tid] = {"id": tid, "status": "running", "error": None, "seed": hp["seed"]}
         return store[tid]
@@ -16592,7 +16592,7 @@ def pk_fake(pk_ws):
     t = trials.Trials(service.Workspace(pk_ws), None)
     real, status, started = t.get, {}, []
 
-    def start(package, data, hp, title=""):
+    def start(package, data, hp, title="", view=None):
         started.append(package)
         return {"id": f"tr-x{len(started)}"}
 

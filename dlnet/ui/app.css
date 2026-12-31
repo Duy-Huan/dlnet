@@ -490,11 +490,11 @@ ol.gate .hint { margin-top: 2px; }
 .map-cell.map-off .map-bar { accent-color: var(--line-strong); }
 
 /* v2.22.0: the pictures of the test region (viewer.js) */
-.view-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 12px; margin: 12px 0 8px; }
+.view-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 12px; margin: 12px 0 8px; }
 .view-grid[aria-busy="true"] { opacity: .6; }
-.view-panel { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.view-panel { margin: 0 0 8px; min-width: 0; display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 6px; align-content: start; }
 .view-panel figcaption { font-size: var(--fs-sm); line-height: 1.35; }
-.view-panel figcaption strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.view-panel figcaption strong { display: block; overflow-wrap: anywhere; }
 button.view-pic { display: block; width: 100%; min-height: 0; padding: 0; border: 1px solid var(--line-strong); border-radius: 4px; overflow: hidden; background: var(--sunken); cursor: crosshair; }
 .view-face { position: relative; display: block; line-height: 0; }
 .view-face img { display: block; width: 100%; height: auto; image-rendering: pixelated; user-select: none; }

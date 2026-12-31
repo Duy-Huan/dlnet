@@ -144,7 +144,7 @@ def _arrays(path: Path) -> dict[str, np.ndarray]:
                 return _ARRAYS[key]
         with np.load(path) as z:
             out = {k: z[k] for k in z.files}
-        out["values"]  # noqa: B018 - a file without it is damaged as well
+        out["values"]  # a file without it is damaged as well
     except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile, zlib.error) as e:
         raise NoView("damaged", f"{path.name}: {type(e).__name__}") from None
     with _LOCK:
@@ -165,7 +165,7 @@ def _document(folder: Path, missing: str) -> dict:
         for p in doc["pictures"]:
             p["path"] = folder / Path(str(p["file"])).name
             p["scores"] = p.get("scores") or {}
-        doc["images" if doc["kind"] == "cube" else "classes"]  # noqa: B018
+        doc["images" if doc["kind"] == "cube" else "classes"]
     except (TypeError, KeyError):
         raise NoView("damaged", f"{view_keep.DOC} cannot be read") from None
     return doc
@@ -209,7 +209,9 @@ def of_run(folder: Path) -> dict:
     doc = _order(_document(folder / FOLDER, "run"))
     board = _json(folder / "leaderboard.json")
     if isinstance(board, dict):
-        rows = {r.get("name"): r for r in (*(board.get("top_k") or []), *(board.get("reference") or []))}
+        rows = {
+            r.get("name"): r for r in (*(board.get("top_k") or []), *(board.get("reference") or []))
+        }
         for p in doc["pictures"]:
             r = rows.get(p["name"]) or {}
             p["table"] = {**(r.get("test") or {}), "spread": r.get("test_std"), "runs": r.get("n_runs", r.get("n_splits", 1))}  # fmt: skip
@@ -222,7 +224,9 @@ def of_trial(root: Path, trial: dict) -> dict:
     if trial.get("plugin") not in PLUGINS:
         raise NoView("other")
     kept = trial.get("view") or {}
-    doc = _document(root / "trials" / str(trial["id"]) / FOLDER, "many" if "mb" in kept else "trial")
+    doc = _document(
+        root / "trials" / str(trial["id"]) / FOLDER, "many" if "mb" in kept else "trial"
+    )
     for p in doc["pictures"]:
         if p["kind"] == "network":
             p["name"] = trial.get("name") or p["name"]
@@ -244,14 +248,18 @@ def of_benchmark(root: Path, name: str) -> dict:
         raise NoView("other")
     doc = _document(root / "benchmarks" / name / FOLDER, "benchmark")
     left_out, kept = [], list(doc["pictures"])
-    first = {it["variant"]: it for it in state["items"] if it["phase"] == "eval" and it["seed"] == 0}
+    first = {
+        it["variant"]: it for it in state["items"] if it["phase"] == "eval" and it["seed"] == 0
+    }
     for net in state["nets"]:
         if net["kind"] == "reference":
             continue
         folder = root / "trials" / str((first.get(net["id"]) or {}).get("trial")) / FOLDER
         found = _with({**doc, "pictures": []}, _or_none(folder), ("network",))["pictures"]
         if not found:
-            left_out.append({"name": net["name"], "reason": "its training with seed 0 has no picture (yet)"})
+            left_out.append(
+                {"name": net["name"], "reason": "its training with seed 0 has no picture (yet)"}
+            )
         kept += [{**p, "id": net["id"], "name": net["name"]} for p in found]
     doc = {**doc, "pictures": kept, "left_out": left_out}
     source = next((n["source"] for n in state["nets"] if n.get("source")), None)

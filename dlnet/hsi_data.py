@@ -597,6 +597,7 @@ def _class_pixels(gt, classes, y, s) -> list[dict]:
 
 # ------------------------------------------------------------------------ split files
 
+
 def class_names(classes, path, gt_path=None) -> dict[str, str] | None:
     """{class number: name} from an array `class_names` or `label_names` of the ground-truth file or of the
     data file: one name per class, or one more when 0 (unlabelled) has a name too. None without them."""

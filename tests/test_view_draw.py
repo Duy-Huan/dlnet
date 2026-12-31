@@ -12,7 +12,13 @@ from test_view_keep import build, classes_data, scene
 from dlnet import core, picture, view, view_draw, view_keep
 
 
-def sr_folder(run, d=None, names=("top1_a", "top2_b"), refs=("bicubic_interpolation", "nearest_interpolation"), mb=25.0):
+def sr_folder(
+    run,
+    d=None,
+    names=("top1_a", "top2_b"),
+    refs=("bicubic_interpolation", "nearest_interpolation"),
+    mb=25.0,
+):
     """A run folder with a view of `d`: network k is the truth plus (k + 1) / 100."""
     d = d or build()
     v = view_keep.of(d, mb)
@@ -24,7 +30,14 @@ def sr_folder(run, d=None, names=("top1_a", "top2_b"), refs=("bicubic_interpolat
         key = f"top{k + 1}" if kind == "network" else f"ref{k + 1 - len(names)}"
         rows.append(v.row(key, n, kind, v.keep(pred), core.sr_metrics(y, pred, 4)))
     v.write(run / "view", rows, input="ref1")
-    (run / "leaderboard.json").write_text(json.dumps({"top_k": [{"name": n, "n_runs": 3, "test": {"psnr": 1.0}} for n in names], "reference": []}))
+    (run / "leaderboard.json").write_text(
+        json.dumps(
+            {
+                "top_k": [{"name": n, "n_runs": 3, "test": {"psnr": 1.0}} for n in names],
+                "reference": [],
+            }
+        )
+    )
     return d
 
 
@@ -36,11 +49,41 @@ def cls_folder(run, runs=3, per_class=True):
     pred = y.copy()
     pred[: len(y) // 4] = 0
     full = core.compute_metrics(y, pred, "classification", "accuracy")
-    more = {"per_class": view.per_class([core.sample_stats(y, pred, "accuracy")] * 2, 4)[0], "per_class_runs": 2} if per_class else {}
-    v.write(run / "view", [v.truth(), v.row("top1", "top1_net", "network", v.keep(pred), full, **more),
-                           v.row("ref1", "svm", "reference", v.keep(y), core.compute_metrics(y, y, "classification", "accuracy"))])
-    board = {"top_k": [{"name": "top1_net", "n_runs": runs, "test_std": 0.01, "test": {"accuracy": 0.7, "balanced_accuracy": 0.6, "kappa": 0.5}}],
-             "reference": [{"name": "svm", "test": {"accuracy": 1.0, "balanced_accuracy": 1.0, "kappa": 1.0}}]}
+    more = (
+        {
+            "per_class": view.per_class([core.sample_stats(y, pred, "accuracy")] * 2, 4)[0],
+            "per_class_runs": 2,
+        }
+        if per_class
+        else {}
+    )
+    v.write(
+        run / "view",
+        [
+            v.truth(),
+            v.row("top1", "top1_net", "network", v.keep(pred), full, **more),
+            v.row(
+                "ref1",
+                "svm",
+                "reference",
+                v.keep(y),
+                core.compute_metrics(y, y, "classification", "accuracy"),
+            ),
+        ],
+    )
+    board = {
+        "top_k": [
+            {
+                "name": "top1_net",
+                "n_runs": runs,
+                "test_std": 0.01,
+                "test": {"accuracy": 0.7, "balanced_accuracy": 0.6, "kappa": 0.5},
+            }
+        ],
+        "reference": [
+            {"name": "svm", "test": {"accuracy": 1.0, "balanced_accuracy": 1.0, "kappa": 1.0}}
+        ],
+    }
     (run / "leaderboard.json").write_text(json.dumps(board))
     return d, pred
 
@@ -76,7 +119,12 @@ def test_a_run_gives_the_truth_the_networks_and_the_references_in_this_order(sr)
     _, doc, _ = sr
     assert [p["id"] for p in doc["pictures"]] == ["truth", "top1", "top2", "ref1", "ref2"]
     about = view_draw.about(doc)
-    assert about["state"] == "ok" and [m["id"] for m in about["methods"]] == ["top1", "top2", "ref1", "ref2"]
+    assert about["state"] == "ok" and [m["id"] for m in about["methods"]] == [
+        "top1",
+        "top2",
+        "ref1",
+        "ref2",
+    ]
     assert about["shown"] == ["top1", "top2", "ref1", "ref2"] and len(about["images"]) == 1
     assert "path" not in json.dumps(about)
 
@@ -125,7 +173,7 @@ def test_a_picture_file_that_is_cut_off_or_of_another_size_is_damaged(sr):
 
 
 def test_arrays_stay_in_memory_but_not_all_of_them(sr, monkeypatch):
-    _, doc, run = sr
+    _, _, run = sr
     monkeypatch.setattr(view, "OPEN_ARRAYS", 2)
     monkeypatch.setattr(view, "_ARRAYS", type(view._ARRAYS)())
     first = view._arrays(run / "view" / "truth.npz")
@@ -143,11 +191,19 @@ def test_a_trial_has_its_own_truth_or_that_of_its_benchmark(sr, tmp_path):
     v.write(tmp_path / "trials/a/view", [v.truth(), v.input(d), net])
     trial = {"id": "a", "plugin": "hsi_sr", "name": "top1_vdsr"}
     doc = view.of_trial(tmp_path, trial)
-    assert [(p["id"], p["name"]) for p in doc["pictures"]] == [("truth", "truth"), ("net", "top1_vdsr"), ("input", "bicubic_interpolation")]
+    assert [(p["id"], p["name"]) for p in doc["pictures"]] == [
+        ("truth", "truth"),
+        ("net", "top1_vdsr"),
+        ("input", "bicubic_interpolation"),
+    ]
     v.write(tmp_path / "benchmarks/b/view", [v.truth(), v.input(d)])
     v.write(tmp_path / "trials/c/view", [net])
     shared = {**trial, "id": "c", "view": {"shared": "benchmarks/b/view"}}
-    assert [p["id"] for p in view.of_trial(tmp_path, shared)["pictures"]] == ["truth", "net", "input"]
+    assert [p["id"] for p in view.of_trial(tmp_path, shared)["pictures"]] == [
+        "truth",
+        "net",
+        "input",
+    ]
     shutil.rmtree(tmp_path / "benchmarks")
     for t, state in ((shared, "damaged"), ({**trial, "id": "x"}, "trial"), ({**trial, "id": "x", "view": {"mb": 0}}, "many"),
                      ({**trial, "plugin": "tabular"}, "other")):  # fmt: skip
@@ -160,7 +216,10 @@ def bench(root, d, **kw):
     v = view_keep.of(d, 25.0)
     y = d["y_raw"]["te"]
     v.write(root / "benchmarks/b/view", [v.truth(), v.input(d)])
-    v.write(root / "trials/t1/view", [v.row("net", "network", "network", v.keep(y + 0.02), core.sr_metrics(y, y + 0.02, 4))])
+    v.write(
+        root / "trials/t1/view",
+        [v.row("net", "network", "network", v.keep(y + 0.02), core.sr_metrics(y, y + 0.02, 4))],
+    )
     state = {"plugin": "hsi_sr", "nets": [
         {"id": "original", "kind": "yours", "name": "net.py:Net"}, {"id": "b1", "kind": "baseline", "name": "top1_a", "source": "runs/r/top1_a"},
         {"id": "r1", "kind": "reference", "name": "nearest_interpolation"}],
@@ -225,9 +284,13 @@ def test_one_band_is_grey_and_its_error_is_of_this_band(sr):
     s = view_draw.Scene(doc, ["top1"], band=1)
     rows, top = s.panels()
     assert (np.ptp(rows[0]["rgb"].astype(int), axis=2) == 0).all()
-    assert top == pytest.approx(0.05 * d["preprocess"]["hi"], rel=0.05) and s.bands_text() == "band 2"
+    assert (
+        top == pytest.approx(0.05 * d["preprocess"]["hi"], rel=0.05) and s.bands_text() == "band 2"
+    )
     assert view_draw.Scene(doc, ["top1"], band=0).panels()[1] == 0.0
-    assert (view_draw.Scene({**doc, "wavelengths": [450.0, 550, 660, 800]}, band=1).bands_text()) == "band 2 (550 nm)"
+    assert (
+        view_draw.Scene({**doc, "wavelengths": [450.0, 550, 660, 800]}, band=1).bands_text()
+    ) == "band 2 (550 nm)"
 
 
 def test_the_box_is_the_same_part_of_every_picture_and_stays_inside(sr):
@@ -262,14 +325,18 @@ def test_the_pixel_has_the_spectra_and_the_angle_of_every_method(sr):
     assert res["rows"][0]["angle"] == pytest.approx(want, abs=0.02)
     assert res["rows"][0]["error"] == pytest.approx(0.01 * hi, rel=0.05) and lo == 0
     r, c = doc["images"][0]["row"], doc["images"][0]["col"]
-    assert (res["scene_row"], res["scene_col"]) == (r + 5, c + 7) and f"row {r + 5}" in res["caption"]
+    assert (res["scene_row"], res["scene_col"]) == (r + 5, c + 7) and f"row {r + 5}" in res[
+        "caption"
+    ]
     root = ET.fromstring(res["svg"])
     lines = root.findall(".//{*}polyline")
     assert len(lines) == 3 and lines[-1].get("stroke") == "currentColor"
     texts = " ".join(e.text or "" for e in root.iter("{http://www.w3.org/2000/svg}text"))
     assert "band" in texts and "nearest_interpolation" in texts
     # the style of a method does not depend on what else is chosen
-    alone = ET.fromstring(view_draw.pixel(view_draw.Scene(doc, ["ref2"]), 5, 7)["svg"]).findall(".//{*}polyline")
+    alone = ET.fromstring(view_draw.pixel(view_draw.Scene(doc, ["ref2"]), 5, 7)["svg"]).findall(
+        ".//{*}polyline"
+    )
     assert alone[0].get("stroke") == lines[1].get("stroke")
 
 
@@ -294,7 +361,13 @@ def test_an_angle_with_a_spectrum_of_zeros_is_not_known():
 
 
 def test_scales_end_at_a_number_with_two_digits():
-    assert [view_draw._round_up(x) for x in (0.0, 0.0123, 341.2, 0.05, float("nan"))] == [0.0, 0.013, 350.0, 0.05, 0.0]
+    assert [view_draw._round_up(x) for x in (0.0, 0.0123, 341.2, 0.05, float("nan"))] == [
+        0.0,
+        0.013,
+        350.0,
+        0.05,
+        0.0,
+    ]
 
 
 # ------------------------------------------------------------------------------ maps of classes
@@ -317,22 +390,63 @@ def test_a_map_shows_the_classes_and_right_and_wrong(cls):
     assert view_draw.pixel(s, 0, 0)["empty"]  # row 0 has no label
 
 
+def test_two_methods_never_have_the_same_name_in_a_figure():
+    """`random_forest_spec...` stood under two pictures."""
+    assert view_draw._lines("random_forest_spectral_spatial", 21) == [
+        "random_forest_",
+        "spectral_spatial",
+    ]
+    assert view_draw._lines("random_forest_spectral", 21) == ["random_forest_", "spectral"]
+    assert view_draw._lines("top1", 21) == ["top1"]
+    assert view_draw._lines("a" * 25, 10) == ["a" * 10, "a" * 10, "a" * 5]
+
+
+def test_the_first_pixel_has_something_to_show(cls):
+    doc = cls[2]
+    truth = (scene := view_draw.Scene(doc)).full(scene.truth)
+    r, c = view_draw.start(scene)
+    assert truth[r, c] > 0
+    far = np.abs(np.argwhere(truth > 0) - (scene.size[0] // 2, scene.size[1] // 2)).sum(1).min()
+    assert abs(r - scene.size[0] // 2) + abs(c - scene.size[1] // 2) == far
+    empty = np.argwhere(truth == 0)[0]
+    part = view_draw.Scene(doc, box=(*empty, 1, 1))
+    assert view_draw.start(part) == empty.tolist()  # nothing there: the middle
+
+
+def test_right_wrong_and_no_test_pixel_differ_without_colour():
+    light = [
+        float(np.dot((0.2126, 0.7152, 0.0722), c))
+        for c in (view_draw.WRONG, view_draw.RIGHT, picture.NOTHING)
+    ]
+    assert light[0] + 40 < light[1] < light[2] - 40
+
+
 def test_the_table_of_classes_uses_the_leaderboard_and_says_what_is_of_seed_0(cls, tmp_path):
     d, pred, doc = cls
     table = view_draw.about(doc)["classes"]
     y = d["y_raw"]["te"]
-    assert [r["class"] for r in table["rows"]] == [1, 2, 3, 4] and table["rows"][0]["name"] == "Trees"
+    assert [r["class"] for r in table["rows"]] == [1, 2, 3, 4] and table["rows"][0][
+        "name"
+    ] == "Trees"
     assert table["rows"][1]["cells"]["top1"]["mean"] == pytest.approx(np.mean(pred[y == 1] == 1))
-    assert table["rows"][1]["cells"]["top1"]["std"] == 0.0 and table["rows"][1]["cells"]["ref1"]["mean"] == 1.0
+    assert (
+        table["rows"][1]["cells"]["top1"]["std"] == 0.0
+        and table["rows"][1]["cells"]["ref1"]["mean"] == 1.0
+    )
     assert [t["name"] for t in table["totals"]] == ["OA", "AA", "kappa"]
     assert table["totals"][0]["cells"]["top1"] == {"mean": 0.7, "std": 0.01}
     assert table["totals"][1]["cells"]["top1"] == {"mean": 0.6, "std": None}
-    assert table["seed0"] == ["top1"] and table["runs"] == {"top1": 3, "ref1": 1}  # two of three runs
+    assert table["seed0"] == ["top1"] and table["runs"] == {
+        "top1": 3,
+        "ref1": 1,
+    }  # two of three runs
     (tmp_path / "leaderboard.json").unlink()
     cls_folder(tmp_path, per_class=False)
     (tmp_path / "leaderboard.json").write_text("{")
     table = view_draw.about(view.of_run(tmp_path))["classes"]
-    assert table["seed0"] == [] and table["totals"][0]["cells"]["top1"]["mean"] == pytest.approx(np.mean(pred == y))
+    assert table["seed0"] == [] and table["totals"][0]["cells"]["top1"]["mean"] == pytest.approx(
+        np.mean(pred == y)
+    )
 
 
 def test_a_class_without_test_pixels_has_no_accuracy():
@@ -363,8 +477,15 @@ def test_the_figure_is_17_cm_wide_and_holds_every_pixel(sr):
 
 def test_the_figure_of_maps_says_what_right_and_wrong_look_like(cls):
     _, _, doc = cls
-    texts = [e.text or "" for e in ET.fromstring(view_draw.figure(view_draw.Scene(doc), (1, 1))).iter("{http://www.w3.org/2000/svg}text")]
-    assert {"right", "wrong", "no test pixel"} <= set(texts) and any(t.startswith("OA ") for t in texts)
+    texts = [
+        e.text or ""
+        for e in ET.fromstring(view_draw.figure(view_draw.Scene(doc), (1, 1))).iter(
+            "{http://www.w3.org/2000/svg}text"
+        )
+    ]
+    assert {"right", "wrong", "no test pixel"} <= set(texts) and any(
+        t.startswith("OA ") for t in texts
+    )
     assert view_draw.numbers({}) == ""
 
 
@@ -373,7 +494,7 @@ def test_a_narrow_strip_does_not_fill_the_page(tmp_path):
     s = view_draw.Scene(view.of_run(tmp_path), ["top1"], box=(0, 0, 64, 4), band=2)
     first = ET.fromstring(view_draw.figure(s)).find(".//{*}image")
     assert float(first.get("height")) == 260
-    assert view_draw._short("a" * 40, 10) == "aaaaaaa..."
+    assert view_draw._short("a" * 20 + "b" * 20, 10) == "aaaa...bbb"
 
 
 def test_the_sheet_has_the_pictures_and_the_error_maps_in_two_rows(sr):
@@ -387,7 +508,14 @@ def test_the_sheet_has_the_pictures_and_the_error_maps_in_two_rows(sr):
 def test_many_methods_start_with_a_few(tmp_path):
     names = [f"top{i}_x" for i in range(1, 8)]
     sr_folder(tmp_path, names=names, refs=("nearest_interpolation", "bicubic_interpolation"))
-    assert view_draw.about(view.of_run(tmp_path))["shown"] == ["top1", "top2", "top3", "top4", "ref2", "top5"]
+    assert view_draw.about(view.of_run(tmp_path))["shown"] == [
+        "top1",
+        "top2",
+        "top3",
+        "top4",
+        "ref2",
+        "top5",
+    ]
 
 
 def test_scenes_of_several_images_have_a_list(tmp_path):
@@ -395,7 +523,10 @@ def test_scenes_of_several_images_have_a_list(tmp_path):
     sr_folder(tmp_path, build(cubes, split="cube"))
     doc = view.of_run(tmp_path)
     assert len(view_draw.about(doc)["images"]) == 2
-    a, b = (rgb_of(view_draw.pictures(view_draw.Scene(doc, image=k))["panels"][0]["src"]) for k in (0, 1))
+    a, b = (
+        rgb_of(view_draw.pictures(view_draw.Scene(doc, image=k))["panels"][0]["src"])
+        for k in (0, 1)
+    )
     assert (a != b).any()
     doc["pictures"][1]["images"] = []
     assert view_draw.Scene(doc, ["top1"]).panels()[0][1]["scores"] == {}
@@ -409,4 +540,8 @@ def test_the_page_gets_maps_without_a_scale(cls):
 
 def test_a_benchmark_whose_baselines_have_no_run_folder(tmp_path):
     bench(tmp_path, build(), nets=[{"id": "original", "kind": "yours", "name": "n"}])
-    assert [p["id"] for p in view.of_benchmark(tmp_path, "b")["pictures"]] == ["truth", "original", "input"]
+    assert [p["id"] for p in view.of_benchmark(tmp_path, "b")["pictures"]] == [
+        "truth",
+        "original",
+        "input",
+    ]
