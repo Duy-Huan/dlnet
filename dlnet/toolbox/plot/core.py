@@ -4,7 +4,7 @@ All plots in ``dlnet.toolbox.plot`` return a :class:`Figure` containing:
 - ``.svg``: self-contained, well-formed SVG string with light/dark CSS variables and no inline JS;
 - ``.data()``: deep copy of the exact numeric payload plotted;
 - ``.caption``: English summary sentence generated directly from the plotted data;
-- ``.save(path)``: writes the SVG to disk.
+- ``.save(path)``: writes the SVG, or a PDF page of it, to disk.
 
 Palette follows Okabe & Ito (2008), "Color Universal Design (CUD): How to make figures and
 presentations that are friendly to colorblind people".
@@ -17,6 +17,8 @@ import html
 import math
 from pathlib import Path
 from typing import Any
+
+from .pdf import pdf_from_svg
 
 # Okabe & Ito (2008) colour-blind-safe qualitative palette (8 distinct colours)
 PALETTE: tuple[str, ...] = (
@@ -78,12 +80,14 @@ class Figure:
         return copy.deepcopy(self._payload)
 
     def save(self, path: str | Path) -> Path:
-        """Write the SVG figure to ``path`` (must end with ``.svg``)."""
+        """Write the figure to ``path``: ``.svg``, or ``.pdf`` (a page for a paper, see ``pdf.py``)."""
         dest = Path(path)
-        if dest.suffix.lower() != ".svg":
-            raise ValueError(f"unsupported figure format {dest.suffix!r}; use a .svg path")
+        kind = dest.suffix.lower()
+        if kind not in (".svg", ".pdf"):
+            raise ValueError(f"unsupported figure format {dest.suffix!r}; use a .svg or .pdf path")
+        data = pdf_from_svg(self._svg) if kind == ".pdf" else self._svg.encode("utf-8")
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(self._svg, encoding="utf-8")
+        dest.write_bytes(data)
         return dest
 
 
